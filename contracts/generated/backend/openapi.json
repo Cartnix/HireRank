@@ -713,6 +713,63 @@
         }
       }
     },
+    "/api/v1/audit/decisions": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "List Decisions",
+        "operationId": "Audit-list_decisions",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DecisionLogItem"
+                  },
+                  "title": "Response Audit-List Decisions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/login/access-token": {
       "post": {
         "tags": [
@@ -1453,6 +1510,32 @@
         }
       }
     },
+    "/api/v1/vacancies/public": {
+      "get": {
+        "tags": [
+          "Vacancies"
+        ],
+        "summary": "List Public Vacancies",
+        "description": "Unauthenticated list of open vacancies for the public careers page.",
+        "operationId": "Vacancies-list_public_vacancies",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PublicVacancy"
+                  },
+                  "type": "array",
+                  "title": "Response Vacancies-List Public Vacancies"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vacancies/{vacancy_id}/applications": {
       "post": {
         "tags": [
@@ -2165,6 +2248,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CandidatePublic"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/candidates/{candidate_id}/evaluation": {
+      "get": {
+        "tags": [
+          "Candidates"
+        ],
+        "summary": "Get Saved Evaluation",
+        "description": "Last stored AI evaluation, so HR can reopen it without a new Gemini call.",
+        "operationId": "Candidates-get_saved_evaluation",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "candidate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Candidate Id"
+            }
+          },
+          {
+            "name": "vacancy_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Vacancy Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedCandidateEvaluation"
                 }
               }
             }
@@ -3826,6 +3971,24 @@
             ],
             "title": "Current Stage Name"
           },
+          "ai_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Score"
+          },
+          "ai_rankings": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateVacancyScore"
+            },
+            "type": "array",
+            "title": "Ai Rankings"
+          },
           "created_at": {
             "anyOf": [
               {
@@ -3868,6 +4031,32 @@
           "action_applied"
         ],
         "title": "CandidateStatus"
+      },
+      "CandidateVacancyScore": {
+        "properties": {
+          "vacancy_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Vacancy Id"
+          },
+          "vacancy_title": {
+            "type": "string",
+            "title": "Vacancy Title"
+          },
+          "score": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vacancy_id",
+          "vacancy_title",
+          "score"
+        ],
+        "title": "CandidateVacancyScore"
       },
       "CheckEmailRequest": {
         "properties": {
@@ -4106,6 +4295,82 @@
             },
             "type": "array",
             "title": "Requirements"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "employment_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "full-time",
+                  "part-time",
+                  "internship"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employment Type"
+          },
+          "salary_min": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salary Min"
+          },
+          "salary_max": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salary Max"
+          },
+          "experience": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experience"
+          },
+          "recruiter": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recruiter"
           }
         },
         "additionalProperties": false,
@@ -4321,6 +4586,118 @@
           "prompts"
         ],
         "title": "DatasetWrite"
+      },
+      "DecisionLogItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "candidate_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Name"
+          },
+          "vacancy_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vacancy Id"
+          },
+          "vacancy_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vacancy Title"
+          },
+          "from_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Stage"
+          },
+          "to_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Stage"
+          },
+          "ai_recommended": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ai Recommended"
+          },
+          "ai_decision": {
+            "type": "string",
+            "title": "Ai Decision",
+            "default": "no_ai"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at"
+        ],
+        "title": "DecisionLogItem",
+        "description": "One stage change with how it relates to the last AI recommendation."
       },
       "DemoCandidateForEvaluation": {
         "properties": {
@@ -5031,6 +5408,65 @@
         ],
         "title": "PrivateUserCreate"
       },
+      "PublicVacancy": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "requirements": {
+            "items": {},
+            "type": "array",
+            "title": "Requirements"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "PublicVacancy",
+        "description": "Guest-safe vacancy projection (FR-01): no internal ids or pipeline."
+      },
       "RankedCandidate": {
         "properties": {
           "id": {
@@ -5110,6 +5546,31 @@
           "url"
         ],
         "title": "ResumeUrlResponse"
+      },
+      "SavedCandidateEvaluation": {
+        "properties": {
+          "vacancy_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Vacancy Id"
+          },
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Evaluated At"
+          },
+          "evaluation": {
+            "$ref": "#/components/schemas/CandidateEvaluationResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vacancy_id",
+          "evaluated_at",
+          "evaluation"
+        ],
+        "title": "SavedCandidateEvaluation",
+        "description": "Last stored AI evaluation of a candidate for a vacancy."
       },
       "ScheduledInterview": {
         "properties": {
@@ -5415,6 +5876,82 @@
               }
             ],
             "title": "Requirements"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "employment_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "full-time",
+                  "part-time",
+                  "internship"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employment Type"
+          },
+          "salary_min": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salary Min"
+          },
+          "salary_max": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salary Max"
+          },
+          "experience": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experience"
+          },
+          "recruiter": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recruiter"
           }
         },
         "additionalProperties": false,
@@ -5884,6 +6421,72 @@
             "items": {},
             "type": "array",
             "title": "Requirements"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "employment_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employment Type"
+          },
+          "salary_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salary Min"
+          },
+          "salary_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salary Max"
+          },
+          "experience": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experience"
+          },
+          "recruiter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recruiter"
           },
           "status": {
             "$ref": "#/components/schemas/VacancyStatus"

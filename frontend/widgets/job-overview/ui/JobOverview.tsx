@@ -1,7 +1,5 @@
 "use client";
 
-import { useDemo } from "@/features/demo/DemoProvider";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -14,15 +12,13 @@ import {
   MapPin,
   MoreHorizontal,
   Pencil,
-  Plus,
   Trash2,
-  Users,
 } from "lucide-react";
-import { deleteVacancy, Job, JobStatusBadge, Stage } from "@/entities/job";
+import { deleteVacancy, Job, JobStatusBadge, toVacancyBody } from "@/entities/job";
 import { Candidate, getCandidateFullName, StageBadge } from "@/entities/candidate";
-import { StagesEditor } from "@/features/manage-job-stages";
-import { Card } from "@/shared/ui/card";
+import { EditJobModal } from "@/features/create-vacancy";
 import { Avatar } from "@/shared/ui/Avatar";
+import { CandidateAssignSearch } from "./CandidateAssignSearch";
 
 const candidateStatusLabels: Record<string, string> = {
   unassigned: "Без назначения",
@@ -38,11 +34,26 @@ const employmentTypeLabels: Record<string, string> = {
   internship: "Стажировка",
 };
 
+const panelClass = "border border-border bg-background p-6";
+const panelTitleClass = "m-0 text-base font-semibold text-foreground";
+const secondaryButtonClass =
+  "flex h-10 w-full items-center justify-center gap-2 rounded-md border border-border bg-background text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-60";
+function formatSalary(job: Job) {
+  const { salaryMin: min, salaryMax: max } = job;
+  if (min != null && max != null)
+    return `${min.toLocaleString("ru-RU")}–${max.toLocaleString("ru-RU")} ₸`;
+  if (min != null) return `от ${min.toLocaleString("ru-RU")} ₸`;
+  if (max != null) return `до ${max.toLocaleString("ru-RU")} ₸`;
+  return null;
+}
+
 export function JobOverview({
   job,
   candidates,
+  pool = [],
+  jobById = {},
+  onAssignCandidate,
   onBack,
-  onUpdateStages,
   onOpenCandidate,
   onDeleteJob,
   canUpdate = false,
@@ -54,13 +65,14 @@ export function JobOverview({
   onUpdateJob?: (id: string, payload: import("@/shared/api/ats").VacancyUpdate) => Promise<void>;
   job: Job;
   candidates: Candidate[];
+  /** Whole candidate pool, used to search people to add to this vacancy. */
+  pool?: Candidate[];
+  jobById?: Record<string, Job>;
+  onAssignCandidate?: (candidateId: string) => Promise<void>;
   onBack: () => void;
-  onUpdateStages: (stages: Stage[]) => void;
   onOpenCandidate: (id: string) => void;
   onDeleteJob?: (id: string) => void;
 }) {
-  const { enabled } = useDemo();
-  const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -134,122 +146,136 @@ export function JobOverview({
     }
   };
 
-  const formattedSalary =
-    job.salaryMin != null || job.salaryMax != null
-      ? `${job.salaryMin?.toLocaleString() ?? "от"}${job.salaryMax != null ? `–${job.salaryMax.toLocaleString()}` : ""} ₸`
-      : "Не указана";
   const publicationDate = job.createdAt
     ? new Date(job.createdAt).toLocaleDateString("ru-RU", {
         day: "numeric",
         month: "long",
         year: "numeric",
       })
-    : "Не указана";
+    : null;
+
+  const summary = [
+    { icon: Banknote, label: "Зарплата", value: formatSalary(job) },
+    { icon: Clock3, label: "Опыт", value: job.experience || null },
+    {
+      icon: BriefcaseBusiness,
+      label: "Занятость",
+      value: job.employmentType
+        ? employmentTypeLabels[job.employmentType] ?? job.employmentType
+        : null,
+    },
+  ];
+
+  const funnelMax = Math.max(1, ...stages.map((item) => item.count));
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-8 pb-14">
       <button
+        type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-2 text-sm font-medium text-foreground-secondary transition-colors hover:text-foreground"
+        className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
-        <ArrowLeft size={16} /> Назад к вакансиям
+        <ArrowLeft size={16} strokeWidth={1.75} /> Назад к вакансиям
       </button>
 
-      <header className="space-y-4 rounded-2xl border border-border bg-card/70 p-5 shadow-sm sm:p-7">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="m-0 text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">
+      <header>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="m-0 text-[26px] font-bold leading-tight tracking-tight text-foreground">
             {job.title}
           </h1>
           <JobStatusBadge status={job.status} />
         </div>
-        <p className="m-0 text-sm text-muted-foreground">
+        <p className="m-0 mt-2 text-sm text-muted-foreground">
           {job.department || "Отдел не указан"}
         </p>
-        <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-          {[
-            { icon: Banknote, label: "Зарплата", value: formattedSalary },
-            { icon: Clock3, label: "Опыт", value: job.experience || "Не указан" },
-            {
-              icon: BriefcaseBusiness,
-              label: "Занятость",
-              value: job.employmentType
-                ? employmentTypeLabels[job.employmentType] ?? job.employmentType
-                : "Не указана",
-            },
-          ].map(({ icon: Icon, label, value }) => (
-            <span
-              key={label}
-              className="inline-flex items-center gap-2 rounded-lg border border-border bg-background/70 px-3 py-2 text-xs"
-            >
-              <Icon size={14} className="text-brand-primary" />
-              <span className="text-muted-foreground">{label}:</span>
-              <span className="font-medium text-foreground">{value}</span>
-            </span>
-          ))}
-        </div>
       </header>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(280px,3fr)]">
-        <main className="min-w-0 space-y-5">
-          <Card className="p-5 sm:p-6">
-            <h2 className="m-0 text-base font-semibold text-foreground">Описание вакансии</h2>
+      <dl className="m-0 grid grid-cols-1 divide-y divide-border border border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        {summary.map(({ icon: Icon, label, value }) => (
+          <div key={label} className="flex min-w-0 flex-col gap-3 px-5 py-5">
+            <dt className="flex h-5 items-center justify-between gap-2 text-xs leading-5 text-muted-foreground">
+              <span className="truncate">{label}</span>
+              <Icon size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+            </dt>
+            <dd
+              className={`m-0 truncate text-lg font-semibold leading-7 ${
+                value ? "text-foreground" : "text-muted-foreground/70"
+              }`}
+            >
+              {value ?? "Не указано"}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(300px,3fr)]">
+        <main className="min-w-0 space-y-8">
+          <section className={panelClass}>
+            <h2 className={panelTitleClass}>Описание вакансии</h2>
             <p className="mb-0 mt-4 max-w-3xl whitespace-pre-line text-sm leading-7 text-foreground-secondary">
-              {job.description || "Описание пока не добавлено."}
+              {job.description || "Описание не добавлено."}
             </p>
-            <section className="mt-6 border-t border-border pt-5">
-              <h2 className="m-0 text-base font-semibold text-foreground">Требования</h2>
+
+            <div className="mt-8 border-t border-border pt-6">
+              <h2 className={panelTitleClass}>Требования</h2>
               {!job.requirements.length ? (
-                <p className="mb-0 mt-3 text-sm text-muted-foreground">
-                  Требования пока не добавлены.
+                <p className="mb-0 mt-4 text-sm text-muted-foreground">
+                  Требования не добавлены.
                 </p>
               ) : (
-                <ul className="mb-0 mt-4 space-y-3 pl-5 text-sm leading-6 text-foreground-secondary marker:text-brand-primary">
+                <ul className="m-0 mt-4 list-none divide-y divide-border border-y border-border p-0">
                   {job.requirements.map((requirement, index) => (
-                    <li key={`${index}-${requirement}`}>{requirement}</li>
+                    <li
+                      key={`${index}-${requirement}`}
+                      className="py-3 text-sm leading-6 text-foreground-secondary"
+                    >
+                      {requirement}
+                    </li>
                   ))}
                 </ul>
               )}
-            </section>
-          </Card>
-
-          <Card className="p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="m-0 text-base font-semibold text-foreground">Кандидаты на вакансию</h2>
-                <p className="mb-0 mt-1 text-xs text-muted-foreground">
-                  Кандидаты, привязанные к этой позиции
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => router.push("/dashboard/candidates")}
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand-primary px-3 text-xs font-medium text-brand-primary-foreground transition-colors hover:bg-brand-primary-hover"
-              >
-                <Plus size={14} /> Добавить кандидата
-              </button>
             </div>
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-              <span className="text-xs text-muted-foreground">
-                Всего: <strong className="text-foreground">{candidates.length}</strong>
+          </section>
+
+          <section className={panelClass}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h2 className={panelTitleClass}>Кандидаты на вакансию</h2>
+              {onAssignCandidate && (
+                <CandidateAssignSearch
+                  job={job}
+                  pool={pool}
+                  jobById={jobById}
+                  onAssign={onAssignCandidate}
+                />
+              )}
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+              <span className="text-sm text-muted-foreground tabular-nums">
+                Всего{" "}
+                <span className="font-semibold text-foreground">{candidates.length}</span>
               </span>
               <select
                 aria-label="Фильтр кандидатов по статусу"
                 value={candidateFilter}
                 onChange={(event) => setCandidateFilter(event.target.value)}
-                className="h-9 rounded-lg border border-input bg-background px-3 text-xs text-foreground"
+                className="h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15"
               >
                 <option value="all">Все статусы</option>
                 {Object.entries(candidateStatusLabels).map(([status, label]) => (
-                  <option key={status} value={status}>{label}</option>
+                  <option key={status} value={status}>
+                    {label}
+                  </option>
                 ))}
               </select>
             </div>
+
             <div className="divide-y divide-border">
               {!filteredCandidates.length ? (
-                <p className="mb-0 py-8 text-center text-sm text-muted-foreground">
+                <p className="mb-0 py-10 text-sm text-muted-foreground">
                   {candidates.length
                     ? "Нет кандидатов с таким статусом."
-                    : "Пока нет кандидатов на эту позицию."}
+                    : "На эту позицию пока нет кандидатов."}
                 </p>
               ) : (
                 filteredCandidates.map((candidate) => {
@@ -259,13 +285,15 @@ export function JobOverview({
                       key={candidate.id}
                       type="button"
                       onClick={() => onOpenCandidate(candidate.id)}
-                      className="flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:bg-muted/40"
+                      className="flex w-full items-center justify-between gap-4 py-4 text-left transition-colors hover:bg-accent/50"
                     >
                       <span className="flex min-w-0 items-center gap-3">
-                        <Avatar name={fullName} size={36} />
+                        <Avatar name={fullName} size={40} />
                         <span className="min-w-0">
-                          <span className="block truncate text-sm font-medium text-foreground">{fullName}</span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">
+                          <span className="block truncate text-sm font-medium text-foreground">
+                            {fullName}
+                          </span>
+                          <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
                             {new Date(candidate.created_at).toLocaleDateString("ru-RU")}
                           </span>
                         </span>
@@ -283,33 +311,37 @@ export function JobOverview({
                 })
               )}
             </div>
-          </Card>
+          </section>
         </main>
 
-        <aside className="min-w-0 space-y-5 lg:sticky lg:top-5">
-          <Card className="space-y-3 p-5">
-            <h2 className="m-0 text-sm font-semibold text-foreground">Быстрые действия</h2>
+        <aside className="min-w-0 space-y-8 lg:sticky lg:top-6">
+          <section className={`${panelClass} space-y-3`}>
+            <h2 className={`${panelTitleClass} mb-1`}>Действия</h2>
             <button
               type="button"
               onClick={handleShare}
               disabled={isSharing}
-              className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-border bg-background text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60"
+              className={secondaryButtonClass}
             >
               {shareMessage ? <Check size={15} /> : <Copy size={15} />}
               {isSharing ? "Копируем..." : shareMessage || "Поделиться ссылкой"}
             </button>
-            {shareError && <p role="alert" className="m-0 text-xs text-danger">{shareError}</p>}
+            {shareError && (
+              <p role="alert" className="m-0 text-xs text-danger">
+                {shareError}
+              </p>
+            )}
             {canUpdate && onUpdateJob && (
               <>
                 <button
                   type="button"
-                  onClick={() => setIsEditing((editing) => !editing)}
-                  className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-border bg-background text-sm font-medium text-foreground transition-colors hover:bg-muted"
+                  onClick={() => setIsEditing(true)}
+                  className={secondaryButtonClass}
                 >
-                  <Pencil size={15} /> {isEditing ? "Скрыть редактирование" : "Редактировать"}
+                  <Pencil size={15} /> Редактировать
                 </button>
-                <label className="block space-y-1.5 pt-1 text-xs text-muted-foreground">
-                  Изменить статус
+                <label className="block pt-2 text-xs font-medium text-foreground-secondary">
+                  <span className="mb-1.5 block">Статус</span>
                   <select
                     aria-label="Изменить статус вакансии"
                     value={job.status}
@@ -318,7 +350,7 @@ export function JobOverview({
                         status: event.target.value as "draft" | "open" | "closed",
                       });
                     }}
-                    className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15"
                   >
                     <option value="draft">Черновик</option>
                     <option value="open">Открыта</option>
@@ -328,122 +360,97 @@ export function JobOverview({
               </>
             )}
             {canDelete && (
-              <div ref={menuRef} className="relative">
+              <div ref={menuRef} className="relative border-t border-border pt-3">
                 <button
                   type="button"
                   onClick={() => setIsMenuOpen((open) => !open)}
-                  className="flex h-9 w-full items-center justify-center gap-2 rounded-lg text-xs text-muted-foreground transition-colors hover:bg-danger/5 hover:text-danger"
+                  aria-expanded={isMenuOpen}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-md text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
-                  <MoreHorizontal size={15} /> Действия
+                  <MoreHorizontal size={15} /> Ещё
                 </button>
                 {isMenuOpen && (
                   <button
                     type="button"
                     onClick={() => void handleDelete()}
                     disabled={isDeleting}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-danger/20 px-3 py-2 text-xs text-danger hover:bg-danger/5 disabled:opacity-50"
+                    className="mt-1 flex h-10 w-full items-center justify-center gap-2 rounded-md border border-danger/30 px-3 text-sm text-danger transition-colors hover:bg-danger/5 disabled:opacity-50"
                   >
                     <Trash2 size={14} /> {isDeleting ? "Удаление..." : "Удалить вакансию"}
                   </button>
                 )}
               </div>
             )}
-          </Card>
+          </section>
 
-          <Card className="p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="m-0 text-sm font-semibold text-foreground">Воронка кандидатов</h2>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-primary/10 px-2.5 py-1 text-xs font-semibold text-brand-primary">
-                <Users size={13} /> {candidates.length}
+          <section className={panelClass}>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className={panelTitleClass}>Воронка кандидатов</h2>
+              <span className="text-lg font-semibold tabular-nums text-foreground">
+                {candidates.length}
               </span>
             </div>
             {stages.length ? (
-              <div className="mt-4 space-y-3">
-                {stages.map((stage, index) => {
-                  const max = Math.max(1, ...stages.map((item) => item.count));
-                  return (
-                    <div key={stage.name}>
-                      <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate text-foreground-secondary">{stage.name}</span>
-                        <span className="font-semibold tabular-nums text-foreground">{stage.count}</span>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                        <div
-                          className={`h-full rounded-full ${["bg-sky-400", "bg-indigo-400", "bg-violet-400", "bg-emerald-400"][index % 4]}`}
-                          style={{ width: `${(stage.count / max) * 100}%` }}
-                        />
-                      </div>
+              <ul className="m-0 mt-5 list-none space-y-4 p-0">
+                {stages.map((stage) => (
+                  <li key={stage.name}>
+                    <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+                      <span className="truncate text-foreground-secondary">{stage.name}</span>
+                      <span className="font-semibold tabular-nums text-foreground">
+                        {stage.count}
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
+                    <div className="h-1 bg-muted">
+                      <div
+                        className="h-full bg-brand-primary"
+                        style={{ width: `${(stage.count / funnelMax) * 100}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
             ) : (
-              <p className="mb-0 mt-4 text-xs text-muted-foreground">Этапы появятся вместе с кандидатами.</p>
+              <p className="mb-0 mt-4 text-xs text-muted-foreground">
+                Этапы появятся вместе с кандидатами.
+              </p>
             )}
-          </Card>
+          </section>
 
-          <Card className="p-5">
-            <h2 className="m-0 text-sm font-semibold text-foreground">Информация о вакансии</h2>
-            <dl className="mb-0 mt-4 space-y-4 text-xs">
-              <div>
-                <dt className="text-muted-foreground">Ответственный HR</dt>
-                <dd className="mb-0 mt-1 font-medium text-foreground">{job.recruiter || "Не указан"}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Дата публикации</dt>
-                <dd className="mb-0 mt-1 inline-flex items-center gap-1.5 font-medium text-foreground">
-                  <CalendarDays size={13} /> {publicationDate}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Локация</dt>
-                <dd className="mb-0 mt-1 inline-flex items-center gap-1.5 font-medium text-foreground">
-                  <MapPin size={13} /> {job.location || "Не указана"}
-                </dd>
-              </div>
+          <section className={panelClass}>
+            <h2 className={panelTitleClass}>Информация</h2>
+            <dl className="m-0 mt-5 divide-y divide-border text-sm">
+              {[
+                { icon: null, label: "Ответственный HR", value: job.recruiter },
+                { icon: CalendarDays, label: "Дата публикации", value: publicationDate },
+                { icon: MapPin, label: "Локация", value: job.location },
+              ].map(({ icon: Icon, label, value }) => (
+                <div key={label} className="py-3 first:pt-0 last:pb-0">
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd
+                    className={`m-0 mt-1 flex items-center gap-2 font-medium ${
+                      value ? "text-foreground" : "text-muted-foreground/70"
+                    }`}
+                  >
+                    {Icon && (
+                      <Icon size={14} strokeWidth={1.5} className="shrink-0 text-muted-foreground" />
+                    )}
+                    {value || "Не указано"}
+                  </dd>
+                </div>
+              ))}
             </dl>
-          </Card>
+          </section>
 
-          {isEditing && canUpdate && onUpdateJob && (
-            <Card className="p-5">
-              <form
-                key={job.id + (job.status ?? "")}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const form = new FormData(event.currentTarget);
-                  void onUpdateJob(job.id, {
-                    title: String(form.get("title")),
-                    department: String(form.get("department")),
-                    description: String(form.get("description")),
-                    requirements: String(form.get("requirements"))
-                      .split("\n")
-                      .map((value) => value.trim())
-                      .filter(Boolean),
-                    status: String(form.get("status")) as "draft" | "open" | "closed",
-                  });
-                }}
-                className="space-y-3"
-              >
-                <h2 className="m-0 text-sm font-semibold">Редактировать вакансию</h2>
-                <input aria-label="Название" name="title" required maxLength={255} defaultValue={job.title} className="w-full rounded-lg border border-input bg-background p-2 text-sm" />
-                <input aria-label="Отдел" name="department" maxLength={255} defaultValue={job.department} className="w-full rounded-lg border border-input bg-background p-2 text-sm" />
-                <textarea aria-label="Описание" name="description" defaultValue={job.description} className="min-h-24 w-full rounded-lg border border-input bg-background p-2 text-sm" />
-                <textarea aria-label="Требования, по одному на строку" name="requirements" defaultValue={job.requirements.join("\n")} className="min-h-24 w-full rounded-lg border border-input bg-background p-2 text-sm" />
-                <select aria-label="Статус вакансии" name="status" defaultValue={job.status} className="w-full rounded-lg border border-input bg-background p-2 text-sm">
-                  <option value="draft">Черновик</option>
-                  <option value="open">Открыта</option>
-                  <option value="closed">Закрыта</option>
-                </select>
-                <button type="submit" className="h-9 w-full rounded-lg bg-brand-primary text-sm font-medium text-brand-primary-foreground">Сохранить</button>
-              </form>
-            </Card>
-          )}
-
-          {enabled && canUpdate && (
-            <StagesEditor demo stages={job.stages ?? []} onChange={onUpdateStages} />
-          )}
         </aside>
       </div>
+
+      {isEditing && canUpdate && onUpdateJob && (
+        <EditJobModal
+          job={job}
+          onClose={() => setIsEditing(false)}
+          onSave={(payload) => onUpdateJob(job.id, toVacancyBody(payload))}
+        />
+      )}
     </div>
   );
 }

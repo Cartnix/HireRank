@@ -24,21 +24,40 @@ export function DemoJobs({ initialId }: { initialId?: string | null }) {
       canCreate={write} canUpdate={write} canDelete={write}
       onOpenJob={id => router.push(`/dashboard/jobs/${id}`)} onBack={() => router.push("/dashboard/jobs")}
       onOpenCandidate={id => router.push(`/dashboard/candidates/${id}`)} onCreateJob={() => setCreating(true)}
+      onAssignCandidate={write ? async (jobId, candidateId) => {
+        const saved = update(next => {
+          const candidate = next.candidates.find(c => c.id === candidateId);
+          if (!candidate) throw Error("Кандидат не найден");
+          candidate.vacancyId = jobId;
+          if (candidate.status === "new") candidate.status = "assigned";
+          // The previous pipeline stage belongs to another vacancy.
+          candidate.stageId = undefined;
+          candidate.pipelineStage = undefined;
+          candidate.stage = undefined;
+          next.audit.unshift({ id: crypto.randomUUID(), tenantId: DEMO_TENANT, candidateId, actor: role, action: "candidate.assigned", detail: candidate.name, createdAt: new Date().toISOString() });
+        });
+        if (!saved) throw Error("Не удалось добавить кандидата");
+      } : undefined}
       onUpdateJob={async (id, input) => {
         update(next => {
           if (!write) throw Error("Нет права изменения вакансий");
           const index = next.vacancies.findIndex(v => v.id === id);
           const job = next.vacancies[index];
-          next.vacancies[index] = VacancySchema.parse({ ...job, ...input, open: input.status ? input.status === "open" : job.open });
+          const { employment_type, salary_min, salary_max, ...rest } = input;
+          const patch: Record<string, unknown> = { ...rest };
+          if ("employment_type" in input) patch.employmentType = employment_type ?? undefined;
+          if ("salary_min" in input) patch.salaryMin = salary_min ?? null;
+          if ("salary_max" in input) patch.salaryMax = salary_max ?? null;
+          for (const key of ["location", "experience", "recruiter"] as const) if (key in patch && patch[key] == null) patch[key] = key === "location" ? "" : undefined;
+          next.vacancies[index] = VacancySchema.parse({ ...job, ...patch, open: input.status ? input.status === "open" : job.open });
           next.audit.unshift({ id: crypto.randomUUID(), tenantId: DEMO_TENANT, candidateId: null, actor: role, action: "vacancy.updated", detail: job.title, createdAt: new Date().toISOString() });
         });
       }}
-      onUpdateStages={stages => { if (!write || !selectedJob) return; update(next => { next.vacancies.find(v => v.id === selectedJob.id)!.stages = stages; next.audit.unshift({ id: crypto.randomUUID(), tenantId: DEMO_TENANT, candidateId: null, actor: role, action: "vacancy.stages.updated", detail: selectedJob.title, createdAt: new Date().toISOString() }); }); }}
       onDeleteJob={async id => { if (!write) return; update(next => removeVacancy(next, DEMO_TENANT, role, id)); }} />
     {creating && write && <NewJobModal onClose={() => setCreating(false)}
       createJob={async input => {
         let created: ReturnType<typeof addVacancy> | undefined;
-        if (!update(next => { created = addVacancy(next, DEMO_TENANT, role, { ...input, department: input.department ?? "", description: input.description ?? "", location: "", open: input.status === "open" }); })) throw Error("Не удалось создать вакансию");
+        if (!update(next => { created = addVacancy(next, DEMO_TENANT, role, { ...input, department: input.department ?? "", description: input.description ?? "", location: input.location ?? "", createdAt: new Date().toISOString(), open: input.status === "open" }); })) throw Error("Не удалось создать вакансию");
         return toDashboardJob(created!);
       }}
       onCreate={job => { setCreating(false); router.push(`/dashboard/jobs/${job.id}`); }} />}

@@ -2,19 +2,9 @@
 
 import { MainButton } from "@/shared/ui/buttons/MainButton";
 import { useAuthSession } from "@/features/auth/AuthProvider";
-import { useAuth } from "@/features/auth/useAuth";
-import { useRouter } from "next/navigation";
 
 export const Header = () => {
-  const { user, isLoading, clearSession } = useAuthSession();
-  const { signOut } = useAuth();
-  const router = useRouter();
-
-  const onLogout = async () => {
-    await signOut();
-    clearSession();
-    router.push("/auth");
-  };
+  const { user, isLoading } = useAuthSession();
 
   return (
     <header
@@ -39,7 +29,7 @@ export const Header = () => {
           ))}
           <li>
             {!isLoading && user ? (
-              <MainButton title="Выйти" onClick={onLogout} />
+              <MainButton title="Dashboard" link="/dashboard" />
             ) : (
               <MainButton title="Sign Up" link="/auth" />
             )}

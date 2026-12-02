@@ -20,16 +20,19 @@ from app.models import (
     Application,
     ApplicationStatus,
     Candidate,
+    CandidateEvaluation,
     CandidateStatus,
     Interview,
     PipelineStage,
     User,
     UserRole,
+    Vacancy,
     role_str,
 )
 from app.schemas.ats import (
     AssignCandidateRequest,
     CandidatePublic,
+    CandidateVacancyScore,
     CreateCandidateRequest,
     Pagination,
     UpdateApplicationStageRequest,
@@ -100,6 +103,31 @@ async def to_public(session: AsyncSession, candidate: Candidate) -> CandidatePub
         if application
         else None
     )
+    evaluations = (
+        await session.exec(
+            select(CandidateEvaluation, Vacancy.title)
+            .join(Vacancy, col(Vacancy.id) == col(CandidateEvaluation.vacancy_id))
+            .where(CandidateEvaluation.candidate_id == candidate.id)
+            .order_by(col(CandidateEvaluation.match_score).desc())
+        )
+    ).all()
+    rankings = [
+        CandidateVacancyScore(
+            vacancy_id=ev.vacancy_id,
+            vacancy_title=title,
+            score=round(ev.match_score / 10, 1),
+        )
+        for ev, title in evaluations
+    ]
+    # The card shows the match for the vacancy the candidate is on, else the best one.
+    assigned_score = next(
+        (
+            item.score
+            for item in rankings
+            if application is not None and item.vacancy_id == application.vacancy_id
+        ),
+        None,
+    )
     return CandidatePublic(
         id=candidate.id,
         tenant_id=candidate.tenant_id,
@@ -113,6 +141,10 @@ async def to_public(session: AsyncSession, candidate: Candidate) -> CandidatePub
         assigned_vacancy_id=application.vacancy_id if application else None,
         current_stage_id=application.current_stage_id if application else None,
         current_stage_name=stage.stage_name if stage else None,
+        ai_score=assigned_score
+        if assigned_score is not None
+        else (rankings[0].score if rankings else None),
+        ai_rankings=rankings,
         created_at=candidate.created_at,
         updated_at=candidate.updated_at,
     )
@@ -321,6 +353,21 @@ async def assign_candidate(
             status_code=status.HTTP_409_CONFLICT,
             detail="Candidate already assigned to this vacancy",
         )
+    # Moving to another vacancy closes the candidate's other active applications.
+    other_active = (
+        await session.exec(
+            select(Application).where(
+                Application.tenant_id == candidate.tenant_id,
+                Application.candidate_id == candidate.id,
+                Application.status == ApplicationStatus.ACTIVE,
+                Application.vacancy_id != vacancy.id,
+            )
+        )
+    ).all()
+    for other in other_active:
+        other.status = ApplicationStatus.WITHDRAWN
+        other.updated_at = _now()
+        session.add(other)
     if existing:
         existing.status = ApplicationStatus.ACTIVE
         existing.current_stage_id = stage.id

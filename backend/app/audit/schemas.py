@@ -24,6 +24,11 @@ ALLOWED_METADATA_KEYS: frozenset[str] = frozenset(
         "changed",
         "detail",
         "purpose",
+        "vacancy_id",
+        "from_stage",
+        "to_stage",
+        "ai_recommended",
+        "ai_decision",
     }
 )
 

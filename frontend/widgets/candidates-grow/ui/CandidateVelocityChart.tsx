@@ -1,7 +1,7 @@
 "use client";
 
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card } from "@/shared/ui/card";
+import { Panel } from "@/shared/ui/Panel";
 import { useId } from "react";
 
 export function HiringVelocityCard({ data }: { data: { date: string; value: number }[] }) {
@@ -12,22 +12,13 @@ export function HiringVelocityCard({ data }: { data: { date: string; value: numb
   const gradientId = useId();
 
   return (
-    <Card className="flex min-h-[340px] flex-col p-6 shadow-sm">
-      <div className="mb-3 flex items-start justify-between">
-        <div>
-          <h3 className="m-0 text-lg font-semibold tracking-tight text-foreground">
-            Динамика кандидатов
-          </h3>
-          <p className="mt-1 mb-0 text-sm text-muted-foreground">
-            Новые кандидаты за последние 30 дней
-          </p>
-        </div>
-      </div>
-
-      <div className="mb-2">
-        <div className="text-3xl font-bold leading-none tracking-tight text-foreground">
-          {total || "N/A"}
-        </div>
+    <Panel
+      title="Динамика кандидатов"
+      description="Новые кандидаты за последние 30 дней"
+      className="min-h-[340px]"
+    >
+      <div className="mb-4 text-3xl font-semibold leading-9 tabular-nums text-foreground">
+        {total || "N/A"}
       </div>
 
       <div className="h-[190px] w-full flex-1">
@@ -38,8 +29,8 @@ export function HiringVelocityCard({ data }: { data: { date: string; value: numb
           >
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#22d3ee" stopOpacity={0.32} />
-                <stop offset="100%" stopColor="#22d3ee" stopOpacity={0.02} />
+                <stop offset="0%" stopColor="var(--brand-primary)" stopOpacity={0.14} />
+                <stop offset="100%" stopColor="var(--brand-primary)" stopOpacity={0} />
               </linearGradient>
             </defs>
             <XAxis
@@ -50,25 +41,25 @@ export function HiringVelocityCard({ data }: { data: { date: string; value: numb
               dy={10}
             />
             <YAxis hide domain={[minValue - yPadding, maxValue + yPadding]} />
-            <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 4" />
+            <CartesianGrid vertical={false} stroke="var(--border)" />
             <Tooltip
-              contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 12, color: "var(--popover-foreground)" }}
+              contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 4, boxShadow: "none", color: "var(--popover-foreground)" }}
               labelStyle={{ color: "var(--muted-foreground)" }}
             />
 
             <Area
               type="monotone"
               dataKey="value"
-              stroke="#22d3ee"
-              strokeWidth={2.5}
+              stroke="var(--brand-primary)"
+              strokeWidth={1.75}
               fill={`url(#${gradientId})`}
               fillOpacity={1}
               dot={false}
-              activeDot={{ r: 4, fill: "#22d3ee", stroke: "var(--card)", strokeWidth: 2 }}
+              activeDot={{ r: 4, fill: "var(--brand-primary)", stroke: "var(--background)", strokeWidth: 2 }}
             />
           </AreaChart>
         </ResponsiveContainer>
       </div>
-    </Card>
+    </Panel>
   );
 }

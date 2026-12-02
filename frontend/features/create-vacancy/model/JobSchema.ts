@@ -1,12 +1,16 @@
 import { z } from "zod";
 
 export const JOB_STATUSES = ["draft", "open"] as const;
+export const JOB_EDIT_STATUSES = ["draft", "open", "closed"] as const;
 
-export const JOB_STATUS_LABELS: Record<(typeof JOB_STATUSES)[number], string> =
-  {
-    draft: "Черновик",
-    open: "Опубликована",
-  };
+export const JOB_STATUS_LABELS: Record<
+  (typeof JOB_EDIT_STATUSES)[number],
+  string
+> = {
+  draft: "Черновик",
+  open: "Опубликована",
+  closed: "Закрыта",
+};
 
 export const LOCATIONS = ["Удалённо", "Офис", "Гибрид"] as const;
 
@@ -28,7 +32,7 @@ export const EMPLOYMENT_TYPE_LABELS: Record<
 export const jobFormSchema = z
   .object({
     title: z.string().trim().min(1, "Укажите название вакансии"),
-    status: z.enum(JOB_STATUSES).default("open"),
+    status: z.enum(JOB_EDIT_STATUSES).default("open"),
     department: z.string().trim().min(1, "Укажите отдел"),
     description: z
       .string()
@@ -38,12 +42,12 @@ export const jobFormSchema = z
       .array(z.string().trim().min(1, "Требование не может быть пустым"))
       .min(1, "Укажите хотя бы одно требование"),
 
-    location: z.enum(LOCATIONS).or(z.literal("")).optional(),
+    location: z.string().trim().max(255, "Не длиннее 255 символов").optional(),
     employmentType: z.enum(EMPLOYMENT_TYPES).or(z.literal("")).optional(),
     salaryMin: z.number().int().positive().nullable().optional(),
     salaryMax: z.number().int().positive().nullable().optional(),
     recruiter: z.string().trim().optional(),
-    experience: z.string().trim().optional(),
+    experience: z.string().trim().max(255, "Не длиннее 255 символов").optional(),
   })
   .refine(
     (data) =>

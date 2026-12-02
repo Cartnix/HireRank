@@ -1,17 +1,28 @@
 import { JobStatus } from "../model/types";
 
-const jobStatusColor: Record<string, string> = {
-  open: "bg-success/15 text-success",
-  draft: "bg-muted text-muted-foreground",
-  Открыта: "bg-success/15 text-success",
-  "На паузе": "bg-warning/15 text-warning",
-  Закрыта: "bg-muted text-muted-foreground",
+const jobStatusDot: Record<string, string> = {
+  open: "bg-success",
+  Открыта: "bg-success",
+  "На паузе": "bg-warning",
+  draft: "bg-muted-foreground/50",
+  closed: "bg-muted-foreground/50",
+  Закрыта: "bg-muted-foreground/50",
+};
+
+const jobStatusLabel: Record<string, string> = {
+  open: "Открыта",
+  closed: "Закрыта",
+  draft: "Черновик",
 };
 
 export function JobStatusBadge({ status }: { status: JobStatus }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-medium ${jobStatusColor[status] ?? "bg-muted text-muted-foreground"}`}>
-      {({ open: "Открыта", closed: "Закрыта", draft: "Черновик" } as Record<string, string>)[status] ?? status}
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 rounded-full ${jobStatusDot[status] ?? "bg-muted-foreground/50"}`}
+      />
+      {jobStatusLabel[status] ?? status}
     </span>
   );
 }

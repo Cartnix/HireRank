@@ -9,32 +9,41 @@ import {
 import { jobFormDefaults } from "./defaultValues";
 import { mapFormToJob } from "./mapFormToJob";
 
-export function useNewJobForm(
-  onCreate?: (job: Job) => void,
-  createJob: (payload: CreateVacancyPayload) => Promise<Job> = createVacancy,
+/** Shared form state for creating and editing a vacancy. */
+export function useJobForm(
+  defaultValues: JobFormValues,
+  save: (payload: CreateVacancyPayload) => Promise<void>,
+  fallbackError = "Не удалось сохранить вакансию",
 ) {
   const form = useForm<JobFormValues>({
     resolver: zodResolver(jobFormSchema),
-    defaultValues: jobFormDefaults,
+    defaultValues,
     mode: "onBlur",
   });
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      const payload = mapFormToJob(values);
-      const createdJob = await createJob(payload);
-      onCreate?.(createdJob);
-      form.reset();
+      await save(mapFormToJob(values));
     } catch (error) {
-      console.error(error, "ОШибка");
+      console.error(error);
       form.setError("root", {
-        message:
-          error instanceof Error
-            ? error.message
-            : "Не удалось создать вакансию",
+        message: error instanceof Error ? error.message : fallbackError,
       });
     }
   });
 
   return { ...form, onSubmit, isSubmitting: form.formState.isSubmitting };
+}
+
+export function useNewJobForm(
+  onCreate?: (job: Job) => void,
+  createJob: (payload: CreateVacancyPayload) => Promise<Job> = createVacancy,
+) {
+  return useJobForm(
+    jobFormDefaults,
+    async (payload) => {
+      onCreate?.(await createJob(payload));
+    },
+    "Не удалось создать вакансию",
+  );
 }

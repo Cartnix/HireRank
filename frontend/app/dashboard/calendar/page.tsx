@@ -7,10 +7,12 @@ import { apiFetch } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 import { SectionTitle } from "@/shared/ui/SectionTitle";
 import { CalendarGrid } from "@/widgets/calendar-grid";
+import { InDevelopment } from "@/shared/ui/InDevelopment";
+import { isUnderConstruction } from "@/shared/utils/navigation";
 
 type Meeting = components["schemas"]["ScheduledInterview"];
 
-export default function CalendarPage() {
+function CalendarContent() {
   const demo = useDemo();
   const { candidates, jobs, user } = useAtsData(undefined, undefined, !demo.enabled);
   const endpoint = demo.enabled
@@ -95,4 +97,16 @@ export default function CalendarPage() {
       )}
     </main>
   );
+}
+
+export default function CalendarPage() {
+  if (isUnderConstruction("calendar")) {
+    return (
+      <InDevelopment
+        title="Календарь"
+        description="Здесь будет расписание собеседований."
+      />
+    );
+  }
+  return <CalendarContent />;
 }

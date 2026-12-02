@@ -141,6 +141,12 @@ async def seed(
                     department=row["department"],
                     description=row["description"],
                     requirements=row.get("requirements", []),
+                    location=row.get("location") or None,
+                    employment_type=row.get("employmentType"),
+                    salary_min=row.get("salaryMin"),
+                    salary_max=row.get("salaryMax"),
+                    experience=row.get("experience"),
+                    recruiter=row.get("recruiter"),
                     status=VacancyStatus.OPEN if row["open"] else VacancyStatus.CLOSED,
                     created_by=actor,
                     created_at=datetime.now(UTC)
@@ -148,17 +154,19 @@ async def seed(
                 )
             )
         await session.flush()
+        stage_names: dict[str, list[str]] = {}
         for row in fixture["vacancies"]:
-            for index, name in enumerate(
-                ["Отклик", "Рассмотрение", "Интервью"]
-                + list(
-                    dict.fromkeys(
+            stage_names[row["id"]] = list(
+                dict.fromkeys(
+                    ["Отклик", "Рассмотрение", "Интервью", "Принят", "Отказ"]
+                    + [
                         c["stage"]
                         for c in fixture["candidates"]
                         if c.get("stage") and c["vacancyId"] == row["id"]
-                    )
+                    ]
                 )
-            ):
+            )
+            for index, name in enumerate(stage_names[row["id"]]):
                 await session.merge(
                     PipelineStage(
                         id=record_id(f"{row['id']}-stage-{index}", tenant_id),
@@ -208,7 +216,8 @@ async def seed(
                         if row.get("hired")
                         else datetime.now(UTC),
                         current_stage_id=record_id(
-                            f"{row['vacancyId']}-stage-{3 if row.get('stage') else 0}",
+                            f"{row['vacancyId']}-stage-"
+                            f"{stage_names[row['vacancyId']].index(row['stage']) if row.get('stage') else 0}",
                             tenant_id,
                         ),
                     )
@@ -283,7 +292,7 @@ async def seed_application_demo_data(
 def main() -> None:
     if not settings.DEV_DATABASE_ENABLED:
         return
-    if settings.ENVIRONMENT == "production":
+    if settings.DEV_DATA_IN_MAIN_DB:
 
         async def seed_shared_database() -> None:
             async with async_session_maker() as session:

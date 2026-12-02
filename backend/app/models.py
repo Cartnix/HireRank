@@ -403,7 +403,13 @@ class ApplicationStatus(StrEnum):
 
 class Vacancy(SQLModel, table=True):
     __tablename__ = "vacancy"
-    __table_args__ = (UniqueConstraint("tenant_id", "id", name="uq_vacancy_tenant_id"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_vacancy_tenant_id"),
+        CheckConstraint(
+            "salary_min IS NULL OR salary_max IS NULL OR salary_min <= salary_max",
+            name="ck_vacancy_salary_range",
+        ),
+    )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     tenant_id: uuid.UUID = Field(foreign_key="tenant.id", index=True, nullable=False)
@@ -422,6 +428,12 @@ class Vacancy(SQLModel, table=True):
         default=VacancyStatus.DRAFT,
         sa_column=Column(String(50), nullable=False, server_default="draft"),
     )
+    location: str | None = Field(default=None, max_length=255)
+    employment_type: str | None = Field(default=None, max_length=50)
+    salary_min: int | None = Field(default=None)
+    salary_max: int | None = Field(default=None)
+    experience: str | None = Field(default=None, max_length=255)
+    recruiter: str | None = Field(default=None, max_length=255)
     created_by: uuid.UUID = Field(foreign_key="user.id", nullable=False, index=True)
     created_at: datetime | None = Field(
         default_factory=get_datetime_utc,
@@ -717,3 +729,26 @@ class CopilotSettings(SQLModel, table=True):
     __tablename__ = "copilot_settings"
     tenant_id: uuid.UUID = Field(foreign_key="tenant.id", primary_key=True)
     config: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
+
+
+class CandidateEvaluation(SQLModel, table=True):
+    """Latest AI evaluation of a candidate for a vacancy (FR-05/FR-06)."""
+
+    __tablename__ = "candidate_evaluation"
+    candidate_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("candidate.id", ondelete="CASCADE"), primary_key=True
+        )
+    )
+    vacancy_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("vacancy.id", ondelete="CASCADE"), primary_key=True
+        )
+    )
+    tenant_id: uuid.UUID = Field(foreign_key="tenant.id", index=True, nullable=False)
+    match_score: int = Field(sa_column=Column(Integer, nullable=False))
+    result: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
+    created_at: datetime = Field(
+        default_factory=get_datetime_utc,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )

@@ -30,7 +30,7 @@ export type DashboardPageViewProps = DashboardStats & {
 
 export function DashboardPageView(props: DashboardPageViewProps) {
   return (
-    <div className="space-y-6 px-2 pb-12 md:px-4">
+    <div className="space-y-8 pb-14">
       <SectionTitle title="Главная" subtitle="Обзор рекрутинга на сегодня" variant="plain" />
 
       <StatsWidgets

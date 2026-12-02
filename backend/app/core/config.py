@@ -98,9 +98,12 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = ""
     POSTGRES_SSL_MODE: Literal["disable", "require"] = "disable"
     DEV_DATABASE_ENABLED: bool = False
+    # Keep demo data in the main database under a dedicated, RLS-isolated tenant
+    # (always on in production; opt-in elsewhere, e.g. managed Postgres/Supabase).
+    DEV_DATABASE_SHARED: bool = False
     POSTGRES_DEV_DB: str = "hirerank_dev"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_PROCESSING_COUNTRY: str = ""
     SQLALCHEMY_ECHO: bool = False
     SQLALCHEMY_POOL_MODE: Literal["queue", "null"] = "queue"
@@ -162,6 +165,10 @@ class Settings(BaseSettings):
     # Aggregate dashboard joins (Attack 4: pool/CPU exhaustion via unbounded fan-out)
     DASHBOARD_RATE_LIMIT_ATTEMPTS: int = 120
     DASHBOARD_RATE_LIMIT_WINDOW_SECONDS: int = 60
+
+    @property
+    def DEV_DATA_IN_MAIN_DB(self) -> bool:
+        return self.DEV_DATABASE_SHARED or self.ENVIRONMENT == "production"
 
     @model_validator(mode="after")
     def _apply_cookie_defaults(self) -> Self:

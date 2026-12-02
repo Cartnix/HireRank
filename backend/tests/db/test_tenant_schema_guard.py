@@ -21,6 +21,7 @@ REQUIRED_TENANT_TABLES = (
     "interview",
     "scorecard",
     "copilot_settings",
+    "candidate_evaluation",
 )
 
 

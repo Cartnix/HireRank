@@ -26,6 +26,7 @@ from app.auth.permissions import has_permission
 from app.core.config import settings
 from app.models import (
     Candidate,
+    CandidateEvaluation,
     CandidateStatus,
     CopilotSettings,
     PipelineStage,
@@ -42,6 +43,7 @@ from app.schemas.ats import (
     CreateCandidateRequest,
     PagedCandidateResponse,
     ResumeUrlResponse,
+    SavedCandidateEvaluation,
     UpdateApplicationStageRequest,
     UpdateQuestionnaireRequest,
 )
@@ -235,6 +237,54 @@ async def assign_candidate(
     return await candidate_svc.to_public(session, candidate)
 
 
+@router.get(
+    "/{candidate_id}/evaluation",
+    response_model=SavedCandidateEvaluation,
+    dependencies=[Depends(require_permission("candidate.read"))],
+)
+async def get_saved_evaluation(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    candidate_id: uuid.UUID,
+    vacancy_id: uuid.UUID,
+) -> SavedCandidateEvaluation:
+    """Last stored AI evaluation, so HR can reopen it without a new Gemini call."""
+    if role_str(current_user.role) not in {
+        UserRole.HR.value,
+        UserRole.ADMINISTRATOR.value,
+        UserRole.SUPERUSER.value,
+    }:
+        raise HTTPException(status_code=403, detail="HR evaluation access required")
+    candidate = await candidate_svc.get_candidate(
+        session=session, candidate_id=candidate_id
+    )
+    if candidate is None or not candidate_svc.can_view_candidate(
+        viewer=current_user, candidate=candidate
+    ):
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    row = (
+        await session.exec(
+            select(CandidateEvaluation).where(
+                CandidateEvaluation.candidate_id == candidate.id,
+                CandidateEvaluation.vacancy_id == vacancy_id,
+                CandidateEvaluation.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    try:
+        evaluation = CandidateEvaluationResponse.model_validate(row.result)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404, detail="Stored evaluation has an outdated format"
+        ) from error
+    return SavedCandidateEvaluation(
+        vacancy_id=vacancy_id, evaluated_at=row.created_at, evaluation=evaluation
+    )
+
+
 @router.patch(
     "/{candidate_id}/stage",
     response_model=ApplicationPublic,
@@ -242,6 +292,7 @@ async def assign_candidate(
 )
 async def update_candidate_stage(
     *,
+    background_tasks: BackgroundTasks,
     session: SessionDep,
     current_user: CurrentUser,
     candidate_id: uuid.UUID,
@@ -252,11 +303,62 @@ async def update_candidate_stage(
     )
     if candidate is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
+    previous = await candidate_svc.active_application(session, candidate.id)
+    previous_stage = (
+        await session.get(PipelineStage, previous.current_stage_id)
+        if previous is not None
+        else None
+    )
     application = await candidate_svc.update_candidate_stage(
         session=session,
         candidate=candidate,
         body=body,
         interviewer_id=current_user.id,
+    )
+    new_stage = await session.get(PipelineStage, application.current_stage_id)
+
+    # Decision log: what HR chose versus what the last AI analysis proposed.
+    evaluation = (
+        await session.exec(
+            select(CandidateEvaluation).where(
+                CandidateEvaluation.candidate_id == candidate.id,
+                CandidateEvaluation.vacancy_id == body.vacancy_id,
+                CandidateEvaluation.tenant_id == current_user.tenant_id,
+            )
+        )
+    ).first()
+    recommended: list[str] = []
+    if evaluation is not None:
+        recommended = [
+            item["stage_name"]
+            for item in (evaluation.result or {}).get("recommendations", [])
+            if isinstance(item, dict) and item.get("stage_name")
+        ]
+    to_stage = new_stage.stage_name if new_stage else ""
+    if evaluation is None:
+        decision = "no_ai"
+    elif recommended and to_stage == recommended[0]:
+        decision = "followed"
+    elif to_stage in recommended:
+        decision = "other_option"
+    else:
+        decision = "differs"
+    from app.audit.service import get_audit_service
+
+    await get_audit_service().log(
+        background_tasks=background_tasks,
+        action="candidate.stage_changed",
+        entity_type="candidate",
+        entity_id=candidate.id,
+        payload={
+            "vacancy_id": str(body.vacancy_id),
+            "from_stage": previous_stage.stage_name if previous_stage else "",
+            "to_stage": to_stage,
+            "ai_recommended": recommended,
+            "ai_decision": decision,
+        },
+        tenant_id=current_user.tenant_id,
+        user_id=current_user.id,
     )
     return ApplicationPublic.model_validate(application)
 
@@ -425,6 +527,17 @@ async def evaluate_candidate(
     copilot = CopilotConfig.model_validate(
         copilot_record.config if copilot_record else {}
     )
+    active = await candidate_svc.active_application(session, candidate.id)
+    current_stage = next(
+        (
+            stage.stage_name
+            for stage in stages
+            if active is not None
+            and active.vacancy_id == vacancy.id
+            and stage.id == active.current_stage_id
+        ),
+        "",
+    )
     result = await evaluate_candidate_with_gemini(
         candidate,
         {
@@ -432,9 +545,30 @@ async def evaluate_candidate(
             "description": vacancy.description,
             "requirements": vacancy.requirements,
             "stages": [stage.stage_name for stage in stages],
+            "current_stage": current_stage,
         },
         copilot,
     )
+    import json
+
+    from sqlalchemy import text
+
+    await session.execute(
+        text(
+            "INSERT INTO candidate_evaluation (candidate_id, vacancy_id, tenant_id, match_score, result, created_at) "
+            "VALUES (:candidate, :vacancy, :tenant, :score, CAST(:result AS jsonb), now()) "
+            "ON CONFLICT (candidate_id, vacancy_id) DO UPDATE SET "
+            "match_score = EXCLUDED.match_score, result = EXCLUDED.result, created_at = EXCLUDED.created_at"
+        ),
+        {
+            "candidate": candidate.id,
+            "vacancy": vacancy.id,
+            "tenant": current_user.tenant_id,
+            "score": result.match_score,
+            "result": json.dumps(result.model_dump(mode="json")),
+        },
+    )
+    await session.commit()
     from app.audit.service import get_audit_service
 
     await get_audit_service().log(

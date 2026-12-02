@@ -1,2 +1,5 @@
-import { DemoAudit } from "@/features/demo/DemoSections";
-export default function AuditPage() { return <DemoAudit />; }
+import { AuditPageClient } from "@/views/audit";
+
+export default function AuditPage() {
+  return <AuditPageClient />;
+}

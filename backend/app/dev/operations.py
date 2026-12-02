@@ -31,6 +31,7 @@ DEV_PIPELINE_STAGES = (
     "Собеседование",
     "Оффер",
     "Принят",
+    "Отказ",
 )
 
 
@@ -81,8 +82,15 @@ async def generate(
             department=template["department"],
             description=template["description"],
             requirements=template.get("requirements", []),
+            location=template.get("location") or None,
+            employment_type=template.get("employmentType"),
+            salary_min=template.get("salaryMin"),
+            salary_max=template.get("salaryMax"),
+            experience=template.get("experience"),
+            recruiter=template.get("recruiter"),
             status=VacancyStatus.OPEN,
             created_by=actor.id,
+            created_at=datetime.now(UTC) - timedelta(days=index * 3 % 45),
         )
         session.add(job)
         jobs.append(job)
@@ -101,9 +109,11 @@ async def generate(
             session.add(stage)
             stages_by_job[job.id].append(stage)
     await session.flush()
+    # Uneven spread: some vacancies get several candidates, others only one.
+    slots = [i for i in range(len(jobs)) for _ in range(i % 4 + 1)]
     for index in range(candidates):
         template = fixture["candidates"][index % len(fixture["candidates"])]
-        job = jobs[index % len(jobs)]
+        job = jobs[slots[index % len(slots)]]
         key = "c-aliya" if clear and index == 0 else f"generated-{batch}-{index}"
         job_key = aliases.get(str(job.id), str(job.id))
         questionnaire = {
@@ -287,6 +297,12 @@ async def save_dataset(session: AsyncSession, data: dict) -> None:
             aliases[str(row.id)] = item["id"]
         for key in ("title", "department", "description", "requirements"):
             setattr(row, key, item.get(key, [] if key == "requirements" else ""))
+        row.location = item.get("location") or None
+        row.employment_type = item.get("employmentType") or None
+        row.salary_min = item.get("salaryMin")
+        row.salary_max = item.get("salaryMax")
+        row.experience = item.get("experience") or None
+        row.recruiter = item.get("recruiter") or None
         row.status = VacancyStatus(
             item.get("status") or ("open" if item["open"] else "closed")
         )
@@ -408,7 +424,17 @@ async def save_dataset(session: AsyncSession, data: dict) -> None:
         "revision": data["revision"] + 1,
         "aliases": aliases,
         "prompts": data.get("prompts", dataset.config["prompts"]),
-        **{key: data.get(key, []) for key in ("evaluations", "feedback", "notifications", "audit", "memory", "mcpRuns")},
+        **{
+            key: data.get(key, [])
+            for key in (
+                "evaluations",
+                "feedback",
+                "notifications",
+                "audit",
+                "memory",
+                "mcpRuns",
+            )
+        },
     }
     session.add(dataset)
     await session.commit()

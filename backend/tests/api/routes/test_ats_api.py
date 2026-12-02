@@ -45,12 +45,14 @@ async def test_admin_creates_vacancy_with_default_stages(
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["title"] == "Backend Engineer"
-    assert len(body["stages"]) == 4
+    assert len(body["stages"]) == 6
     assert [s["stage_name"] for s in body["stages"]] == [
-        "Applied",
-        "Screen",
-        "Interview",
-        "Offer",
+        "Отклик",
+        "Скрининг",
+        "Интервью",
+        "Оффер",
+        "Принят",
+        "Отказ",
     ]
 
 

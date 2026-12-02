@@ -19,7 +19,7 @@ export const DashboardHeader = () => {
 
   const user = useCurrentUser();
   return (
-    <header className="min-h-20 shrink-0 border-b border-border px-4 py-3 sm:px-6 sm:py-4 lg:min-h-24 lg:px-8 lg:py-5">
+    <header className="min-h-20 shrink-0 border-b border-border px-3 py-3 sm:px-5 sm:py-4 lg:min-h-24 lg:px-8 lg:py-5">
       <div className="truncate text-foreground-secondary text-span">
         {weekDay}, {month} {day}, {year}
       </div>

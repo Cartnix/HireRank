@@ -75,11 +75,12 @@ export function toDashboardJob(vacancy: Vacancy): DashboardJob {
     status: vacancy.status ?? (vacancy.open ? "open" : "closed"),
     description: vacancy.description,
     requirements: vacancy.requirements ?? [],
-    location: vacancy.location,
-    employmentType: vacancy.employmentType,
-    experience: vacancy.experience,
+    location: vacancy.location || undefined,
+    employmentType: vacancy.employmentType ?? undefined,
+    experience: vacancy.experience || undefined,
     salaryMin: vacancy.salaryMin,
     salaryMax: vacancy.salaryMax,
-    recruiter: vacancy.recruiter,
+    recruiter: vacancy.recruiter || undefined,
+    createdAt: vacancy.createdAt ?? undefined,
   };
 }

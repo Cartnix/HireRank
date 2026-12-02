@@ -3,7 +3,7 @@ export interface FunnelStage {
   name: string;
   count: number;
   percentage: number;
-  colorClass: string;
+  colorClass?: string;
 }
 
 export const funnelStages: FunnelStage[] = [];

@@ -59,6 +59,9 @@ tenant_isolation_on_scorecard = _tenant_isolation("public.scorecard")
 tenant_isolation_on_notification = _tenant_isolation("public.notification")
 
 tenant_isolation_on_copilot_settings = _tenant_isolation("public.copilot_settings")
+tenant_isolation_on_candidate_evaluation = _tenant_isolation(
+    "public.candidate_evaluation"
+)
 tenant_isolation_on_user_consent = _tenant_isolation("public.user_consent")
 
 _RBAC_READ_ONLY = "as PERMISSIVE for SELECT to hirerank_app using (true)"
@@ -93,4 +96,5 @@ RLS_POLICIES: list[PGPolicy] = [
     tenant_isolation_on_scorecard,
     tenant_isolation_on_notification,
     tenant_isolation_on_user_consent,
+    tenant_isolation_on_candidate_evaluation,
 ]

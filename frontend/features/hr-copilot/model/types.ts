@@ -26,11 +26,12 @@ export const VacancySchema = z.object({
   location: z.string(),
   description: z.string().min(4),
   requirements: z.array(z.string()).optional(),
-  employmentType: z.enum(["full-time", "part-time", "internship"]).optional(),
-  experience: z.string().optional(),
+  employmentType: z.enum(["full-time", "part-time", "internship"]).nullish(),
+  experience: z.string().nullish(),
   salaryMin: z.number().int().positive().nullable().optional(),
   salaryMax: z.number().int().positive().nullable().optional(),
-  recruiter: z.string().optional(),
+  recruiter: z.string().nullish(),
+  createdAt: z.string().nullish(),
   open: z.boolean(),
 });
 export const CandidateSchema = z.object({
@@ -46,8 +47,8 @@ export const CandidateSchema = z.object({
   resumeText: z.string(),
   status: StatusSchema,
   stage: z.string().optional(),
-  stageId: z.string().optional(),
-  pipelineStage: z.string().optional(),
+  stageId: z.string().nullish(),
+  pipelineStage: z.string().nullish(),
   vacancyId: z.string().nullable(),
   requestedVacancyId: z.string().nullable(),
   source: z.enum(["candidate", "recruiter", "hr"]),
@@ -71,6 +72,18 @@ export const RecommendationSchema = z.object({
   evidence: z.string(),
   stage_name: z.string().nullable().optional(),
 });
+const GeminiFlagSchema = z.object({ flag: z.string(), status: z.enum(["matched", "not_found"]), evidence: z.string() });
+export const GeminiResultSchema = z.object({
+  match_score: z.number(),
+  summary: z.string(),
+  criteria: z.array(z.object({ criterion: z.string(), status: z.enum(["met", "partial", "not_found"]), evidence: z.string() })),
+  green_flags: z.array(GeminiFlagSchema),
+  red_flags: z.array(GeminiFlagSchema),
+  strengths: z.array(z.string()),
+  gaps: z.array(z.string()),
+  follow_up_questions: z.array(z.string()),
+  recommendations: z.array(RecommendationSchema),
+});
 export const EvaluationSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -93,7 +106,8 @@ export const EvaluationSchema = z.object({
     summary: z.string(),
     greenFlags: z.array(z.string()),
     redFlags: z.array(z.string()),
-    recommendations: z.array(RecommendationSchema).min(1).max(3),
+    recommendations: z.array(RecommendationSchema).min(0).max(3),
+    gemini: GeminiResultSchema.optional(),
   }),
   state: z.enum(["draft", "confirmed"]),
   chosenAction: ActionSchema.nullable(),

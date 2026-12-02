@@ -1,18 +1,29 @@
 import { apiFetch } from "@/shared/api/client";
 import { listVacancyViews, vacancyDetail, vacancyView, type VacancyDTO, type VacancyInput, type VacancyUpdate } from "@/shared/api/ats";
 import type { Job } from "./types";
-export type VacancyStatus = "draft" | "open";
+export type VacancyStatus = "draft" | "open" | "closed";
 export interface CreateVacancyPayload {
   title: string; department: string; description: string; requirements: string[]; status?: VacancyStatus;
-  location?: "Удалённо" | "Офис" | "Гибрид"; employmentType?: "full-time" | "part-time" | "internship";
+  location?: string; employmentType?: "full-time" | "part-time" | "internship";
   salaryMin?: number | null; salaryMax?: number | null; recruiter?: string; experience?: string;
 }
+export function toVacancyBody(payload: CreateVacancyPayload): VacancyInput {
+  return {
+    title: payload.title,
+    department: payload.department,
+    description: payload.description,
+    requirements: payload.requirements,
+    status: payload.status ?? "draft",
+    location: payload.location ?? null,
+    employment_type: payload.employmentType ?? null,
+    salary_min: payload.salaryMin ?? null,
+    salary_max: payload.salaryMax ?? null,
+    experience: payload.experience ?? null,
+    recruiter: payload.recruiter ?? null,
+  };
+}
 export async function createVacancy(payload: CreateVacancyPayload): Promise<Job> {
-  for (const key of ["location", "employmentType", "salaryMin", "salaryMax", "recruiter", "experience"] as const) {
-    if (payload[key] != null && payload[key] !== "") throw new Error("Демо-поля условий вакансии ещё не сохраняются на сервере");
-  }
-  const json: VacancyInput = { title: payload.title, department: payload.department, description: payload.description, requirements: payload.requirements, status: payload.status ?? "draft" };
-  return vacancyView(await apiFetch<VacancyDTO>("/vacancies/", { method: "POST", json }));
+  return vacancyView(await apiFetch<VacancyDTO>("/vacancies/", { method: "POST", json: toVacancyBody(payload) }));
 }
 export const getVacancies = listVacancyViews;
 export const getVacancy = vacancyDetail;

@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 async def init() -> None:
     async with async_session_maker() as session:
         await init_db(session)
-        if settings.ENVIRONMENT == "production" and settings.DEV_DATABASE_ENABLED:
+        if settings.DEV_DATA_IN_MAIN_DB and settings.DEV_DATABASE_ENABLED:
             await seed_application_demo_data(session, tenant_id=TENANT_ID)
 
 

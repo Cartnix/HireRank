@@ -5,7 +5,7 @@ export interface TopCandidate {
   stage: string;
   rating: number;
   initials: string;
-  stageColorClass: string;
+  stageColorClass?: string;
   grade?: string;
   skills?: string[];
   isMock?: boolean;

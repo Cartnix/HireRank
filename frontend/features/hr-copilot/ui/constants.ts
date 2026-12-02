@@ -36,13 +36,13 @@ export const statusLabel: Record<Candidate["status"], string> = {
   rejected: "Отклонён",
 };
 
-export const card = "rounded-2xl border border-border bg-card p-5 shadow-sm";
+export const card = "border border-border bg-background p-6";
 export const inputClass =
-  "w-full rounded-xl border border-input bg-background-elevated px-3 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-brand-primary";
+  "w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15";
 export const primary =
-  "rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-semibold text-brand-primary-foreground hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-50";
+  "rounded-md bg-brand-primary px-4 py-2.5 text-sm font-medium text-brand-primary-foreground transition-colors hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-50";
 export const secondary =
-  "rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium hover:bg-accent";
+  "rounded-md border border-border bg-background px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50";
 
 export const date = (value: string) => new Date(value).toLocaleString("ru-RU");
 export const uid = () => crypto.randomUUID();

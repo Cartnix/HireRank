@@ -10,8 +10,11 @@ import {
   type Job,
 } from "@/entities/job";
 import { JobsView } from "@/views/jobs";
+import { JobsSkeleton } from "@/widgets/job-table";
+import { JobOverviewSkeleton } from "@/widgets/job-overview/ui/JobOverviewSkeleton";
 import { NewJobModal } from "@/features/create-vacancy";
 import { useAtsData } from "@/shared/api/useAtsData";
+import { assignCandidate } from "@/shared/api/ats";
 
 function LiveJobsPageClient({
   initialSelectedJobId = null,
@@ -41,7 +44,8 @@ function LiveJobsPageClient({
       );
     }
   };
-  if (loading) return <div>Загрузка вакансий...</div>;
+  if (loading)
+    return initialSelectedJobId ? <JobOverviewSkeleton /> : <JobsSkeleton />;
   if (error)
     return (
       <div role="alert">
@@ -69,10 +73,15 @@ function LiveJobsPageClient({
         canUpdate={can("vacancy.update")}
         canDelete={can("vacancy.delete")}
         onUpdateJob={runUpdate}
-        onUpdateStages={() =>
-          setActionError("Dev mode · редактирование этапов ожидает backend")
-        }
         onOpenCandidate={(id) => router.push(`/dashboard/candidates/${id}`)}
+        onAssignCandidate={
+          can("application.assign")
+            ? async (jobId, candidateId) => {
+                await assignCandidate(candidateId, jobId);
+                reload();
+              }
+            : undefined
+        }
         onDeleteJob={async (id) => {
           if (!can("vacancy.delete")) return;
           await deleteVacancy(id);

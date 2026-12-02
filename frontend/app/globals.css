@@ -208,3 +208,8 @@
 @media (min-width: 1800px) { .inspector-workspace { grid-template-columns: minmax(320px, 0.38fr) minmax(0, 0.62fr); } }
 @media (max-width: 1023px) { .inspector-workspace { grid-template-columns: minmax(0, 1fr); } }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+
+/* Marquee for the "in development" tape (see shared/ui/InDevelopment). */
+@keyframes tape { to { transform: translateX(-50%); } }
+.animate-tape { animation: tape 60s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .animate-tape { animation: none; } }

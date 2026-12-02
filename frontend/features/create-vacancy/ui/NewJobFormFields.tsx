@@ -1,4 +1,3 @@
-import { useDemo } from "@/features/demo/DemoProvider";
 import {
   useWatch,
   type Control,
@@ -6,20 +5,11 @@ import {
   type UseFormRegister,
   type UseFormSetValue,
 } from "react-hook-form";
-import {
-  Briefcase,
-  Building2,
-  FileText,
-  ListChecks,
-  MapPin,
-  Plus,
-  User,
-  Wallet,
-  X,
-} from "lucide-react";
+import { Plus, X } from "lucide-react";
 import {
   EMPLOYMENT_TYPE_LABELS,
   EMPLOYMENT_TYPES,
+  JOB_EDIT_STATUSES,
   JOB_STATUS_LABELS,
   JOB_STATUSES,
   LOCATIONS,
@@ -28,6 +18,7 @@ import {
 import { useState } from "react";
 
 type Props = {
+  mode?: "create" | "edit";
   register: UseFormRegister<JobFormValues>;
   control: Control<JobFormValues>;
   setValue: UseFormSetValue<JobFormValues>;
@@ -37,19 +28,22 @@ type Props = {
 const MAX_DESCRIPTION_LENGTH = 1000;
 
 export function NewJobFormFields({
+  mode = "create",
   register,
   errors,
   control,
   setValue,
 }: Props) {
-  const { enabled } = useDemo();
+  const statuses = mode === "edit" ? JOB_EDIT_STATUSES : JOB_STATUSES;
   const fieldClass =
-    "h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm text-foreground outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10";
+    "h-11 w-full rounded-md border border-input bg-background px-3.5 text-sm text-foreground outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15";
 
   const labelClass =
-    "mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground";
+    "mb-1.5 block text-xs font-medium text-foreground-secondary";
 
-  const errorClass = "mt-1 text-xs text-danger";
+  const errorClass = "mt-1.5 text-xs text-danger";
+  const sectionHeadClass = "mb-4 border-b border-border pb-2";
+  const sectionTitleClass = "m-0! text-sm font-semibold text-foreground";
 
   const [text, setText] = useState<string>("");
 
@@ -94,34 +88,33 @@ export function NewJobFormFields({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <section>
-        <div className="mb-3 border-b border-border pb-2">
-          <h3 className="m-0! text-sm font-semibold text-foreground">Основное</h3>
-          <p className="mb-0 mt-1 text-xs text-muted-foreground">
-            Эти данные появятся в карточке открытой вакансии.
-          </p>
+        <div className={sectionHeadClass}>
+          <h3 className={sectionTitleClass}>Основное</h3>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className={labelClass}>
-              <Briefcase size={14} /> Название вакансии
+            <label htmlFor="job-title" className={labelClass}>
+              Название вакансии
             </label>
             <input
               placeholder="Например, Frontend-разработчик"
               className={fieldClass}
+              id="job-title"
               {...register("title")}
             />
             {errors.title && <p className={errorClass}>{errors.title.message}</p>}
           </div>
 
           <div>
-            <label className={labelClass}>
-              <Building2 size={14} /> Отдел
+            <label htmlFor="job-department" className={labelClass}>
+              Отдел
             </label>
             <input
               placeholder="Например, Разработка"
               className={fieldClass}
+              id="job-department"
               {...register("department")}
             />
             {errors.department && (
@@ -130,9 +123,9 @@ export function NewJobFormFields({
           </div>
 
           <div>
-            <label className={labelClass}>Публикация</label>
-            <select className={`${fieldClass} cursor-pointer`} {...register("status")}>
-              {JOB_STATUSES.map((status) => (
+            <label htmlFor="job-status" className={labelClass}>Публикация</label>
+            <select id="job-status" className={`${fieldClass} cursor-pointer`} {...register("status")}>
+              {statuses.map((status) => (
                 <option key={status} value={status}>
                   {JOB_STATUS_LABELS[status]}
                 </option>
@@ -140,26 +133,32 @@ export function NewJobFormFields({
             </select>
           </div>
 
-          {enabled && <div>
-            <label className={labelClass}>
-              <MapPin size={14} /> Формат работы
+          <div>
+            <label htmlFor="job-location" className={labelClass}>
+              Локация
             </label>
-            <select className={`${fieldClass} cursor-pointer`} {...register("location")}>
-              <option value="">Не указан</option>
+            <input
+              id="job-location"
+              list="job-location-options"
+              placeholder="Например, Астана · гибрид"
+              className={fieldClass}
+              {...register("location")}
+            />
+            <datalist id="job-location-options">
               {LOCATIONS.map((location) => (
-                <option key={location} value={location}>
-                  {location}
-                </option>
+                <option key={location} value={location} />
               ))}
-            </select>
-          </div>}
+            </datalist>
+            {errors.location && <p className={errorClass}>{errors.location.message}</p>}
+          </div>
 
-          {enabled && <div>
-            <label className={labelClass}>
-              <Briefcase size={14} /> Занятость
+          <div>
+            <label htmlFor="job-employment" className={labelClass}>
+              Занятость
             </label>
             <select
               className={`${fieldClass} cursor-pointer`}
+              id="job-employment"
               {...register("employmentType")}
             >
               <option value="">Не указана</option>
@@ -169,30 +168,31 @@ export function NewJobFormFields({
                 </option>
               ))}
             </select>
-          </div>}
+          </div>
 
-          {enabled && <div>
-            <label className={labelClass}>Опыт работы</label>
+          <div>
+            <label htmlFor="job-experience" className={labelClass}>Опыт работы</label>
             <input
               placeholder="Например, от 2 лет"
               className={fieldClass}
+              id="job-experience"
               {...register("experience")}
             />
-          </div>}
+          </div>
         </div>
       </section>
 
       <section>
-        <div className="mb-3 border-b border-border pb-2">
-          <h3 className="m-0! text-sm font-semibold text-foreground">
+        <div className={sectionHeadClass}>
+          <h3 className={sectionTitleClass}>
             Описание и требования
           </h3>
         </div>
         <div className="space-y-4">
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-3">
-              <label className={`${labelClass} mb-0`}>
-                <FileText size={14} /> Описание
+              <label htmlFor="job-description" className={`${labelClass} mb-0`}>
+                Описание
               </label>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {description?.length ?? 0}/{MAX_DESCRIPTION_LENGTH}
@@ -202,6 +202,7 @@ export function NewJobFormFields({
               placeholder="Задачи, команда и особенности роли"
               className={`${fieldClass} h-auto min-h-32 resize-y py-3 leading-6`}
               maxLength={MAX_DESCRIPTION_LENGTH}
+              id="job-description"
               {...register("description")}
             />
             {errors.description && (
@@ -210,11 +211,12 @@ export function NewJobFormFields({
           </div>
 
           <div>
-            <label className={labelClass}>
-              <ListChecks size={14} /> Требования
+            <label htmlFor="job-requirement" className={labelClass}>
+              Требования
             </label>
             <div className="flex gap-2">
               <input
+                id="job-requirement"
                 placeholder="Добавьте требование"
                 className={fieldClass}
                 value={text}
@@ -227,18 +229,18 @@ export function NewJobFormFields({
                 disabled={!text.trim()}
                 aria-label="Добавить требование"
                 title="Добавить требование"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-primary text-brand-primary-foreground transition hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-brand-primary text-brand-primary-foreground transition hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Plus size={17} />
               </button>
             </div>
 
             {currentRequirements.length > 0 ? (
-              <ul className="mt-3 space-y-2">
+              <ul className="m-0 mt-3 list-none divide-y divide-border border-y border-border p-0">
                 {currentRequirements.map((requirement, index) => (
                   <li
                     key={`${requirement}-${index}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                    className="flex items-center justify-between gap-3 py-2 text-sm"
                   >
                     <span className="min-w-0 wrap-break-word">{requirement}</span>
                     <button
@@ -246,7 +248,7 @@ export function NewJobFormFields({
                       onClick={() => handleDelete(index)}
                       aria-label={`Удалить требование: ${requirement}`}
                       title="Удалить требование"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-danger/10 hover:text-danger"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-accent hover:text-danger"
                     >
                       <X size={14} />
                     </button>
@@ -267,16 +269,16 @@ export function NewJobFormFields({
         </div>
       </section>
 
-      {enabled && <section>
-        <div className="mb-3 border-b border-border pb-2">
-          <h3 className="m-0! text-sm font-semibold text-foreground">
+      <section>
+        <div className={sectionHeadClass}>
+          <h3 className={sectionTitleClass}>
             Условия и команда
           </h3>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {enabled && <div className="sm:col-span-2">
-            <label className={labelClass}>
-              <Wallet size={14} /> Зарплатная вилка, ₸
+          <div className="sm:col-span-2">
+            <label htmlFor="job-salary-min" className={labelClass}>
+              Зарплатная вилка, ₸
             </label>
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <input
@@ -284,6 +286,7 @@ export function NewJobFormFields({
                 min="1"
                 placeholder="От"
                 aria-label="Зарплата от"
+                id="job-salary-min"
                 className={fieldClass}
                 {...register("salaryMin", {
                   setValueAs: (value) => (value === "" ? undefined : Number(value)),
@@ -306,20 +309,21 @@ export function NewJobFormFields({
                 {errors.salaryMin?.message || errors.salaryMax?.message}
               </p>
             )}
-          </div>}
+          </div>
 
-          {enabled && <div>
-            <label className={labelClass}>
-              <User size={14} /> Ответственный рекрутер
+          <div>
+            <label htmlFor="job-recruiter" className={labelClass}>
+              Ответственный HR
             </label>
             <input
-              placeholder="Имя рекрутера"
+              placeholder="Имя сотрудника"
               className={fieldClass}
+              id="job-recruiter"
               {...register("recruiter")}
             />
-          </div>}
+          </div>
         </div>
-      </section>}
+      </section>
     </div>
   );
 }

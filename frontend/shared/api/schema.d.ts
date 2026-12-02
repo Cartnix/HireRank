@@ -224,6 +224,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Decisions */
+        get: operations["Audit-list_decisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login/access-token": {
         parameters: {
             query?: never;
@@ -443,6 +460,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vacancies/public": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Public Vacancies
+         * @description Unauthenticated list of open vacancies for the public careers page.
+         */
+        get: operations["Vacancies-list_public_vacancies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vacancies/{vacancy_id}/applications": {
         parameters: {
             query?: never;
@@ -545,6 +582,26 @@ export interface paths {
         put?: never;
         /** Assign Candidate */
         post: operations["Candidates-assign_candidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/candidates/{candidate_id}/evaluation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Saved Evaluation
+         * @description Last stored AI evaluation, so HR can reopen it without a new Gemini call.
+         */
+        get: operations["Candidates-get_saved_evaluation"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1116,6 +1173,10 @@ export interface components {
             current_stage_id?: string | null;
             /** Current Stage Name */
             current_stage_name?: string | null;
+            /** Ai Score */
+            ai_score?: number | null;
+            /** Ai Rankings */
+            ai_rankings?: components["schemas"]["CandidateVacancyScore"][];
             /** Created At */
             created_at?: string | null;
             /** Updated At */
@@ -1126,6 +1187,18 @@ export interface components {
          * @enum {string}
          */
         CandidateStatus: "unassigned" | "assigned" | "pending_hitl" | "action_applied";
+        /** CandidateVacancyScore */
+        CandidateVacancyScore: {
+            /**
+             * Vacancy Id
+             * Format: uuid
+             */
+            vacancy_id: string;
+            /** Vacancy Title */
+            vacancy_title: string;
+            /** Score */
+            score: number;
+        };
         /** CheckEmailRequest */
         CheckEmailRequest: {
             /**
@@ -1254,6 +1327,18 @@ export interface components {
             description?: string | null;
             /** Requirements */
             requirements?: string[];
+            /** Location */
+            location?: string | null;
+            /** Employment Type */
+            employment_type?: ("full-time" | "part-time" | "internship") | null;
+            /** Salary Min */
+            salary_min?: number | null;
+            /** Salary Max */
+            salary_max?: number | null;
+            /** Experience */
+            experience?: string | null;
+            /** Recruiter */
+            recruiter?: string | null;
         };
         /** DashboardAnalytics */
         DashboardAnalytics: {
@@ -1326,6 +1411,43 @@ export interface components {
             mcpRuns?: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * DecisionLogItem
+         * @description One stage change with how it relates to the last AI recommendation.
+         */
+        DecisionLogItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Actor Name */
+            actor_name?: string | null;
+            /** Candidate Id */
+            candidate_id?: string | null;
+            /** Candidate Name */
+            candidate_name?: string | null;
+            /** Vacancy Id */
+            vacancy_id?: string | null;
+            /** Vacancy Title */
+            vacancy_title?: string | null;
+            /** From Stage */
+            from_stage?: string | null;
+            /** To Stage */
+            to_stage?: string | null;
+            /** Ai Recommended */
+            ai_recommended?: string[];
+            /**
+             * Ai Decision
+             * @default no_ai
+             */
+            ai_decision: string;
         };
         /** DemoCandidateForEvaluation */
         DemoCandidateForEvaluation: {
@@ -1660,6 +1782,27 @@ export interface components {
             /** @default candidate */
             role: components["schemas"]["UserRole"];
         };
+        /**
+         * PublicVacancy
+         * @description Guest-safe vacancy projection (FR-01): no internal ids or pipeline.
+         */
+        PublicVacancy: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Department */
+            department?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Requirements */
+            requirements?: unknown[];
+            /** Created At */
+            created_at?: string | null;
+        };
         /** RankedCandidate */
         RankedCandidate: {
             /**
@@ -1692,6 +1835,23 @@ export interface components {
              * @default 900
              */
             expires_in: number;
+        };
+        /**
+         * SavedCandidateEvaluation
+         * @description Last stored AI evaluation of a candidate for a vacancy.
+         */
+        SavedCandidateEvaluation: {
+            /**
+             * Vacancy Id
+             * Format: uuid
+             */
+            vacancy_id: string;
+            /**
+             * Evaluated At
+             * Format: date-time
+             */
+            evaluated_at: string;
+            evaluation: components["schemas"]["CandidateEvaluationResponse"];
         };
         /** ScheduledInterview */
         ScheduledInterview: {
@@ -1817,6 +1977,18 @@ export interface components {
             description?: string | null;
             /** Requirements */
             requirements?: string[] | null;
+            /** Location */
+            location?: string | null;
+            /** Employment Type */
+            employment_type?: ("full-time" | "part-time" | "internship") | null;
+            /** Salary Min */
+            salary_min?: number | null;
+            /** Salary Max */
+            salary_max?: number | null;
+            /** Experience */
+            experience?: string | null;
+            /** Recruiter */
+            recruiter?: string | null;
         };
         /** UserCreate */
         UserCreate: {
@@ -1973,6 +2145,18 @@ export interface components {
             description?: string | null;
             /** Requirements */
             requirements?: unknown[];
+            /** Location */
+            location?: string | null;
+            /** Employment Type */
+            employment_type?: string | null;
+            /** Salary Min */
+            salary_min?: number | null;
+            /** Salary Max */
+            salary_max?: number | null;
+            /** Experience */
+            experience?: string | null;
+            /** Recruiter */
+            recruiter?: string | null;
             status: components["schemas"]["VacancyStatus"];
             /**
              * Created By
@@ -2515,6 +2699,37 @@ export interface operations {
             };
         };
     };
+    "Audit-list_decisions": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionLogItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     "login-login_access_token": {
         parameters: {
             query?: never;
@@ -3015,6 +3230,26 @@ export interface operations {
             };
         };
     };
+    "Vacancies-list_public_vacancies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicVacancy"][];
+                };
+            };
+        };
+    };
     "Vacancies-apply_to_vacancy": {
         parameters: {
             query?: never;
@@ -3397,6 +3632,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CandidatePublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    "Candidates-get_saved_evaluation": {
+        parameters: {
+            query: {
+                vacancy_id: string;
+            };
+            header?: never;
+            path: {
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedCandidateEvaluation"];
                 };
             };
             /** @description Validation Error */

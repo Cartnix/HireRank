@@ -220,6 +220,21 @@
               "rejected"
             ]
           },
+          "stage": {
+            "type": "string"
+          },
+          "stageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pipelineStage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "vacancyId": {
             "type": [
               "string",
@@ -415,15 +430,25 @@
                   }
                 },
                 "employmentType": {
-                  "type": "string",
-                  "enum": [
-                    "full-time",
-                    "part-time",
-                    "internship"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "full-time",
+                        "part-time",
+                        "internship"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "experience": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "salaryMin": {
                   "anyOf": [
@@ -448,7 +473,16 @@
                   ]
                 },
                 "recruiter": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "open": {
                   "type": "boolean"
@@ -513,6 +547,21 @@
                     "review",
                     "interview",
                     "rejected"
+                  ]
+                },
+                "stage": {
+                  "type": "string"
+                },
+                "stageId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pipelineStage": {
+                  "type": [
+                    "string",
+                    "null"
                   ]
                 },
                 "vacancyId": {
@@ -731,6 +780,12 @@
                           },
                           "evidence": {
                             "type": "string"
+                          },
+                          "stage_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -1145,15 +1200,25 @@
                     }
                   },
                   "employmentType": {
-                    "type": "string",
-                    "enum": [
-                      "full-time",
-                      "part-time",
-                      "internship"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "full-time",
+                          "part-time",
+                          "internship"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "experience": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "salaryMin": {
                     "anyOf": [
@@ -1178,7 +1243,16 @@
                     ]
                   },
                   "recruiter": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "createdAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "open": {
                     "type": "boolean"
@@ -1259,6 +1333,12 @@
                     },
                     "evidence": {
                       "type": "string"
+                    },
+                    "stage_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -1616,6 +1696,12 @@
           },
           "evidence": {
             "type": "string"
+          },
+          "stage_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1693,15 +1779,25 @@
             }
           },
           "employmentType": {
-            "type": "string",
-            "enum": [
-              "full-time",
-              "part-time",
-              "internship"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "full-time",
+                  "part-time",
+                  "internship"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "experience": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "salaryMin": {
             "anyOf": [
@@ -1726,7 +1822,16 @@
             ]
           },
           "recruiter": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "open": {
             "type": "boolean"

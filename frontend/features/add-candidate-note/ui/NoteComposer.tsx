@@ -14,11 +14,12 @@ export function NoteComposer({
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Добавить заметку об интервью..."
-        className="w-full rounded-[10px] border border-border bg-background px-3 py-2 text-[13px] outline-none focus:border-brand-primary"
+        placeholder="Добавить заметку..."
+        aria-label="Текст заметки"
+        className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15"
         onKeyDown={(e) => e.key === "Enter" && onSubmit()}
       />
-      <MainButton title="Добавить" onClick={onSubmit} />
+      <MainButton title="Добавить" onClick={onSubmit} className="h-10 shrink-0 rounded-md" />
     </div>
   );
 }

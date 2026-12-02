@@ -26,7 +26,15 @@ from app.schemas.ats import (
     VacancyPublic,
 )
 
-DEFAULT_STAGES: tuple[str, ...] = ("Applied", "Screen", "Interview", "Offer")
+# The last two stages are outcomes: a candidate is either hired or rejected.
+DEFAULT_STAGES: tuple[str, ...] = (
+    "Отклик",
+    "Скрининг",
+    "Интервью",
+    "Оффер",
+    "Принят",
+    "Отказ",
+)
 
 
 def _now() -> datetime:
@@ -89,6 +97,12 @@ async def create_vacancy(
         department=body.department,
         description=body.description,
         requirements=list(body.requirements),
+        location=body.location,
+        employment_type=body.employment_type,
+        salary_min=body.salary_min,
+        salary_max=body.salary_max,
+        experience=body.experience,
+        recruiter=body.recruiter,
         status=body.status,
         created_by=created_by,
         created_at=_now(),
@@ -132,8 +146,10 @@ async def list_vacancies(
 ) -> tuple[list[Vacancy], Pagination]:
     page = max(page, 1)
     page_size = min(max(page_size, 1), 100)
-    count_stmt = select(func.count()).select_from(Vacancy).where(
-        Vacancy.tenant_id == settings.TENANT_ID
+    count_stmt = (
+        select(func.count())
+        .select_from(Vacancy)
+        .where(Vacancy.tenant_id == settings.TENANT_ID)
     )
     list_stmt = (
         select(Vacancy)

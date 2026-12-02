@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "@/shared/api/client";
 import type { DashboardAnalytics } from "@/widgets/dashboard-stats/model/analytics";
 import { DashboardPageView } from "./DashboardView";
+import { DashboardSkeleton } from "./DashboardSkeleton";
 
 export function DashboardClient() {
   const demo = useDemo();
@@ -39,10 +40,10 @@ export function DashboardClient() {
       cancelled = true;
     };
   }, [endpoint, user, demo.ready, demo.role]);
-  if (result?.endpoint !== endpoint) return <p>Загрузка аналитики...</p>;
+  if (result?.endpoint !== endpoint) return <DashboardSkeleton />;
   if (result.error) return <p role="alert">{result.error}</p>;
   const data = result.data;
-  if (!data) return <p>Загрузка аналитики...</p>;
+  if (!data) return <DashboardSkeleton />;
   const candidateLink = (id: string) => {
     const candidate = demo.enabled
       ? demo.state.candidates.find(

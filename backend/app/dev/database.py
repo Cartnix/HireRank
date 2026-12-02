@@ -16,7 +16,7 @@ def require_dev_database() -> None:
         raise ValueError("Development database is disabled")
     if settings.TENANT_ID == DEV_TENANT_ID:
         raise ValueError("Application tenant must differ from the demo tenant")
-    if settings.ENVIRONMENT == "production":
+    if settings.DEV_DATA_IN_MAIN_DB:
         return
     if settings.ENVIRONMENT != "local":
         raise ValueError("Development data is available only in local or production")
@@ -46,7 +46,7 @@ def dev_database_url(scheme: str = "postgresql+asyncpg") -> str:
 
 
 def dev_engine() -> AsyncEngine:
-    if settings.ENVIRONMENT == "production":
+    if settings.DEV_DATA_IN_MAIN_DB:
         require_dev_database()
         return create_async_engine(
             str(settings.SQLALCHEMY_ASYNC_DATABASE_URI), poolclass=NullPool
@@ -58,7 +58,7 @@ def dev_engine() -> AsyncEngine:
 
 async def prepare_dev_session(session: AsyncSession) -> None:
     require_dev_database()
-    if settings.ENVIRONMENT == "production":
+    if settings.DEV_DATA_IN_MAIN_DB:
         await bind_demo_tenant(session)
     else:
         await session.execute(text("SET LOCAL row_security = off"))

@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models import CandidateStatus, VacancyStatus
 
@@ -18,6 +18,14 @@ class Pagination(BaseModel):
     total_pages: int
 
 
+EmploymentType = Literal["full-time", "part-time", "internship"]
+
+
+def _check_salary_range(low: int | None, high: int | None) -> None:
+    if low is not None and high is not None and low > high:
+        raise ValueError("salary_min must not exceed salary_max")
+
+
 class CreateVacancyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -26,6 +34,17 @@ class CreateVacancyRequest(BaseModel):
     department: str | None = Field(default=None, max_length=255)
     description: str | None = None
     requirements: list[str] = Field(default_factory=list)
+    location: str | None = Field(default=None, max_length=255)
+    employment_type: EmploymentType | None = None
+    salary_min: int | None = Field(default=None, ge=0)
+    salary_max: int | None = Field(default=None, ge=0)
+    experience: str | None = Field(default=None, max_length=255)
+    recruiter: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _salary_range(self) -> CreateVacancyRequest:
+        _check_salary_range(self.salary_min, self.salary_max)
+        return self
 
 
 class UpdateVacancyRequest(BaseModel):
@@ -36,6 +55,17 @@ class UpdateVacancyRequest(BaseModel):
     department: str | None = Field(default=None, max_length=255)
     description: str | None = None
     requirements: list[str] | None = None
+    location: str | None = Field(default=None, max_length=255)
+    employment_type: EmploymentType | None = None
+    salary_min: int | None = Field(default=None, ge=0)
+    salary_max: int | None = Field(default=None, ge=0)
+    experience: str | None = Field(default=None, max_length=255)
+    recruiter: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _salary_range(self) -> UpdateVacancyRequest:
+        _check_salary_range(self.salary_min, self.salary_max)
+        return self
 
 
 class PipelineStagePublic(BaseModel):
@@ -55,12 +85,31 @@ class VacancyPublic(BaseModel):
     department: str | None = None
     description: str | None = None
     requirements: list[Any] = Field(default_factory=list)
+    location: str | None = None
+    employment_type: str | None = None
+    salary_min: int | None = None
+    salary_max: int | None = None
+    experience: str | None = None
+    recruiter: str | None = None
     status: VacancyStatus
     created_by: uuid.UUID
     created_at: datetime | None = None
     updated_at: datetime | None = None
     assigned_candidate_ids: list[uuid.UUID] = Field(default_factory=list)
     stages: list[PipelineStagePublic] = Field(default_factory=list)
+
+
+class PublicVacancy(BaseModel):
+    """Guest-safe vacancy projection (FR-01): no internal ids or pipeline."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str
+    department: str | None = None
+    description: str | None = None
+    requirements: list[Any] = Field(default_factory=list)
+    created_at: datetime | None = None
 
 
 class PagedVacancyResponse(BaseModel):
@@ -114,6 +163,12 @@ class ApplicationPublic(BaseModel):
     updated_at: datetime | None = None
 
 
+class CandidateVacancyScore(BaseModel):
+    vacancy_id: uuid.UUID
+    vacancy_title: str
+    score: float = Field(ge=0, le=10)
+
+
 class CandidatePublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -129,6 +184,8 @@ class CandidatePublic(BaseModel):
     assigned_vacancy_id: uuid.UUID | None = None
     current_stage_id: uuid.UUID | None = None
     current_stage_name: str | None = None
+    ai_score: float | None = None
+    ai_rankings: list[CandidateVacancyScore] = Field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -179,6 +236,31 @@ class CandidateEvaluationResponse(BaseModel):
     gaps: list[str] = Field(max_length=10)
     follow_up_questions: list[str] = Field(max_length=10)
     recommendations: list[EvaluationRecommendation] = Field(max_length=3)
+
+
+class SavedCandidateEvaluation(BaseModel):
+    """Last stored AI evaluation of a candidate for a vacancy."""
+
+    vacancy_id: uuid.UUID
+    evaluated_at: datetime
+    evaluation: CandidateEvaluationResponse
+
+
+class DecisionLogItem(BaseModel):
+    """One stage change with how it relates to the last AI recommendation."""
+
+    id: uuid.UUID
+    created_at: datetime
+    actor_name: str | None = None
+    candidate_id: uuid.UUID | None = None
+    candidate_name: str | None = None
+    vacancy_id: uuid.UUID | None = None
+    vacancy_title: str | None = None
+    from_stage: str | None = None
+    to_stage: str | None = None
+    ai_recommended: list[str] = Field(default_factory=list)
+    # followed | other_option | differs | no_ai
+    ai_decision: str = "no_ai"
 
 
 class AdminDashboard(BaseModel):

@@ -265,7 +265,7 @@ async def import_data(
 
 
 async def ensure_dev_schema(session: AsyncSession) -> None:
-    if settings.ENVIRONMENT == "production":
+    if settings.DEV_DATA_IN_MAIN_DB:
         return
     heads = ScriptDirectory.from_config(Config("alembic.ini")).get_heads()
     current = (
@@ -385,7 +385,13 @@ async def read_dataset(response: Response) -> dict[str, Any]:
                         "title": v.title,
                         "department": v.department or "",
                         "description": v.description or "",
-                        "location": "",
+                        "location": v.location or "",
+                        "employmentType": v.employment_type,
+                        "salaryMin": v.salary_min,
+                        "salaryMax": v.salary_max,
+                        "experience": v.experience or "",
+                        "recruiter": v.recruiter or "",
+                        "createdAt": v.created_at.isoformat() if v.created_at else None,
                         "open": v.status == "open",
                         "status": v.status,
                         "requirements": v.requirements,
@@ -570,6 +576,7 @@ async def update_development_candidate_stage(
                     "Собеседование",
                     "Оффер",
                     "Принят",
+                    "Отказ",
                 )
                 for order, stage_name in enumerate(default_names):
                     if stage_name == stages[0].stage_name:
@@ -657,11 +664,60 @@ async def update_development_candidate_stage(
                     status_code=422,
                     detail="Дата доступна только для этапа собеседования",
                 )
+            previous_stage = next(
+                (item for item in stages if item.id == application.current_stage_id),
+                None,
+            )
             application.current_stage_id = stage.id
             application.updated_at = datetime.now(UTC)
+
+            # Decision log: what was chosen versus the last Gemini analysis.
+            aliases = dataset.config.get("aliases", {})
+            vacancy_key = aliases.get(
+                str(application.vacancy_id), str(application.vacancy_id)
+            )
+            evaluation = next(
+                (
+                    item
+                    for item in dataset.config.get("evaluations", [])
+                    if item.get("candidateId") == body.candidate_id
+                    and item.get("vacancyId") == vacancy_key
+                    and (item.get("output") or {}).get("gemini")
+                ),
+                None,
+            )
+            recommended = [
+                rec.get("stage_name")
+                for rec in (
+                    ((evaluation or {}).get("output") or {}).get("gemini") or {}
+                ).get("recommendations", [])
+                if rec.get("stage_name")
+            ]
+            if evaluation is None:
+                verdict = "без AI-анализа"
+            elif recommended and stage.stage_name == recommended[0]:
+                verdict = "как предложил AI"
+            elif stage.stage_name in recommended:
+                verdict = "другой вариант из рекомендаций AI"
+            else:
+                verdict = "отличается от рекомендации AI"
+            audit_entry = {
+                "id": str(uuid.uuid4()),
+                "tenantId": str(TENANT_ID),
+                "candidateId": body.candidate_id,
+                "actor": "superuser",
+                "action": "candidate.stage_changed",
+                "detail": (
+                    f"{candidate.questionnaire.get('name', 'Кандидат')}: "
+                    f"{previous_stage.stage_name if previous_stage else '—'}"
+                    f" → {stage.stage_name} · {verdict}"
+                ),
+                "createdAt": datetime.now(UTC).isoformat(),
+            }
             dataset.config = {
                 **dataset.config,
                 "revision": dataset.config.get("revision", 0) + 1,
+                "audit": [audit_entry, *dataset.config.get("audit", [])],
             }
             session.add(application)
             session.add(dataset)

@@ -1,29 +1,39 @@
 "use client";
 import Link from "next/link";
-import { useState, useRef, useEffect, type FormEvent } from "react";
+import { useState, useRef, type FormEvent } from "react";
 import { candidateContext } from "@/features/hr-copilot/model/candidateContext";
-import { Avatar } from "@/shared/ui/Avatar";
-import { Sparkles } from "lucide-react";
+import {
+  CandidateCardGrid,
+  CandidateDrawer,
+  CandidatesStats,
+  CandidatesToolbar,
+} from "@/widgets/candidate-grid";
+import {
+  candidateBucket,
+  cleanVacancyTitle,
+  formatShortDate,
+  parseSkills,
+  type BucketFilter,
+} from "@/entities/candidate/lib/cardData";
+import { CandidatePipeline } from "@/widgets/candidate-pipeline";
+import { CandidateEvaluationPanel, type EvaluationSource } from "@/features/candidate-evaluation/ui/CandidateEvaluationPanel";
+import { toDashboardCandidate, toDashboardJob } from "@/features/hr-copilot/model/dashboardAdapters";
+import { MainButton } from "@/shared/ui/buttons/MainButton";
+import { SectionTitle } from "@/shared/ui/SectionTitle";
+import { Plus, Sparkles } from "lucide-react";
 import { apiFetch } from "@/shared/api/client";
 import type { CandidateEvaluationResponse } from "@/shared/api/ats";
 import { canReadDemoCandidate } from "./access";
 import { useDemo, DEMO_TENANT } from "./DemoProvider";
-import {
-  intake,
-  evaluate,
-  confirmDecision,
-  saveMemory,
-} from "@/features/hr-copilot/model/engine";
+import { intake, evaluate } from "@/features/hr-copilot/model/engine";
 import { IntakeTab } from "@/features/hr-copilot/ui/tabs/IntakeTab";
 import {
-  actionLabel,
   inputClass,
   primary,
   secondary,
   card,
 } from "@/features/hr-copilot/ui/constants";
 import type {
-  Action,
   Candidate,
   Evaluation,
   Vacancy,
@@ -55,6 +65,7 @@ const LEGACY_PIPELINE_STAGES = [
   "Собеседование",
   "Оффер",
   "Принят",
+  "Отказ",
 ];
 
 function stagesForVacancy(vacancy?: Vacancy) {
@@ -92,6 +103,7 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
   const [stage, setStage] = useState("");
   const [vacancyFilter, setVacancyFilter] = useState("");
   const [sort, setSort] = useState("newest");
+  const [bucket, setBucket] = useState<BucketFilter>("all");
   const [selection, setSelection] = useState({
     id: initialId ?? null,
     routeId: initialId,
@@ -105,13 +117,8 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
   const [editId, setEditId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [reason, setReason] = useState("");
-  const [decision, setDecision] = useState<Record<string, Action>>({});
   const [geminiConsentCandidate, setGeminiConsentCandidate] = useState<string | null>(null);
-  const [geminiPending, setGeminiPending] = useState(false);
-  const [geminiError, setGeminiError] = useState("");
-  const [stageDraft, setStageDraft] = useState<{ candidateId: string; stageId: string } | null>(null);
-  const [interviewAt, setInterviewAt] = useState("");
+  const [aiSuggestion, setAiSuggestion] = useState<{ stageName: string; nonce: number } | null>(null);
   const [stageSaving, setStageSaving] = useState(false);
   const [stageError, setStageError] = useState("");
   const full =
@@ -169,7 +176,8 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
         (!stage || candidateStageName(c) === stage) &&
         (!vacancyFilter ||
           c.vacancyId === vacancyFilter ||
-          c.requestedVacancyId === vacancyFilter),
+          c.requestedVacancyId === vacancyFilter) &&
+        (bucket === "all" || candidateBucket(c.status, candidateStageName(c)) === bucket),
     )
     .sort((a, b) =>
       sort === "score"
@@ -183,28 +191,14 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
     visible.some((c) => c.id === selected) ? selected : null,
   );
   const candidate = context.candidate;
-  const copilotCandidate = copilotOpen ? candidate : undefined;
-  const evaluation = copilotOpen ? context.evaluation : undefined;
   const vacancyId = vacancyOpen ? context.vacancy?.id : null;
-  const pipelineStages = stagesForVacancy(context.vacancy);
+  const assignedVacancy = vacancies.find((v) => v.id === candidate?.vacancyId);
+  const pipelineStages = stagesForVacancy(assignedVacancy);
   const currentPipelineStage =
     pipelineStages.find((item) => item.id === candidate?.stageId) ??
     pipelineStages.find((item) => item.stage_name === candidate?.stage) ??
     pipelineStages.find((item) => item.stage_name === "Рассмотрение") ??
     pipelineStages[0];
-  const selectedStageId =
-    stageDraft?.candidateId === candidate?.id
-      ? stageDraft?.stageId ?? currentPipelineStage?.id ?? ""
-      : currentPipelineStage?.id ?? "";
-  const selectedPipelineStage = pipelineStages.find(
-    (item) => item.id === selectedStageId,
-  );
-  const needsInterviewDate = /интервью|собесед/i.test(
-    selectedPipelineStage?.stage_name ?? "",
-  );
-  const forwardStages = pipelineStages.filter(
-    (item) => item.sort_order >= (currentPipelineStage?.sort_order ?? 0),
-  );
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -265,206 +259,157 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
     setDetailTab("copilot");
     setCopilotOpen(true);
     setVacancyOpen(true);
-    setReason("");
-    if (
-      !state.evaluations.some(
-        (e) =>
-          e.candidateId === c.id &&
-          (!(c.vacancyId || c.requestedVacancyId) ||
-            e.vacancyId === (c.vacancyId || c.requestedVacancyId)),
-      )
-    ) {
-      if (
-        !update((next) => {
-          const vacancy =
-            next.vacancies.find(
-              (v) => v.id === (c.vacancyId || c.requestedVacancyId) && v.open,
-            ) ??
-            (!(c.vacancyId || c.requestedVacancyId)
-              ? next.vacancies.find((v) => v.tenantId === DEMO_TENANT && v.open)
-              : undefined);
-          if (!vacancy) throw Error("Создайте открытую вакансию для анализа");
-          evaluate(next, c, vacancy, role);
-        })
-      )
-        return;
-    }
   }
-  async function runGeminiEvaluation() {
-    if (!candidate || !evaluation || geminiPending) return;
+  async function runDemoEvaluation(vacancyId: string): Promise<CandidateEvaluationResponse> {
+    if (!candidate) throw Error("Кандидат не выбран");
     if (geminiConsentCandidate !== candidate.id) {
-      setGeminiError("Подтвердите, что кандидат дал согласие на передачу данных Google Gemini.");
-      return;
+      throw Error("Подтвердите, что кандидат дал согласие на передачу данных Google Gemini.");
     }
-    const vacancy = state.vacancies.find((item) => item.id === evaluation.vacancyId);
+    const vacancy = state.vacancies.find((item) => item.id === vacancyId);
     const prompt = state.prompts.find((item) => item.tenantId === candidate.tenantId);
     if (!vacancy || !prompt) {
-      setGeminiError("Не найдены настройки Copilot или вакансия для оценки.");
-      return;
+      throw Error("Не найдены инструкции или вакансия для оценки.");
     }
-
-    setGeminiPending(true);
-    setGeminiError("");
-    try {
-      const result = await apiFetch<CandidateEvaluationResponse>("/developer/evaluate", {
-        method: "POST",
-        json: {
-          candidate: {
-            id: candidate.id,
-            tenantId: candidate.tenantId,
-            name: candidate.name,
-            email: candidate.email,
-            phone: candidate.phone,
-            experience: candidate.experience,
-            skills: candidate.skills,
-            resumeText: candidate.resumeText,
-            resumeRef: candidate.resumeRef,
-          },
-          vacancy: {
-            id: vacancy.id,
-            tenantId: vacancy.tenantId,
-            title: vacancy.title,
-            description: vacancy.description,
-            requirements: vacancy.requirements ?? [],
-            stages: stagesForVacancy(vacancy).map((stage) => stage.stage_name),
-          },
-          copilot: {
-            text: prompt.text,
-            greenFlags: prompt.greenFlags,
-            redFlags: prompt.redFlags,
-            useMemory: prompt.useMemory,
-            memoryMarkdown: prompt.memoryMarkdown,
-            allowedActions: prompt.allowedActions,
-            version: prompt.version,
-          },
-          consent_attested: true,
+    const result = await apiFetch<CandidateEvaluationResponse>("/developer/evaluate", {
+      method: "POST",
+      json: {
+        candidate: {
+          id: candidate.id,
+          tenantId: candidate.tenantId,
+          name: candidate.name,
+          email: candidate.email,
+          phone: candidate.phone,
+          experience: candidate.experience,
+          skills: candidate.skills,
+          resumeText: candidate.resumeText,
+          resumeRef: candidate.resumeRef,
         },
-      });
-      const nextEvaluation: Evaluation = EvaluationSchema.parse({
+        vacancy: {
+          id: vacancy.id,
+          tenantId: vacancy.tenantId,
+          title: vacancy.title,
+          description: vacancy.description,
+          requirements: vacancy.requirements ?? [],
+          stages: stagesForVacancy(vacancy).map((stage) => stage.stage_name),
+        },
+        copilot: {
+          text: prompt.text,
+          greenFlags: prompt.greenFlags,
+          redFlags: prompt.redFlags,
+          useMemory: prompt.useMemory,
+          memoryMarkdown: prompt.memoryMarkdown,
+          allowedActions: prompt.allowedActions,
+          version: prompt.version,
+        },
+        consent_attested: true,
+      },
+    });
+    const stored: Evaluation = EvaluationSchema.parse({
+      id: crypto.randomUUID(),
+      tenantId: candidate.tenantId,
+      candidateId: candidate.id,
+      vacancyId: vacancy.id,
+      promptVersion: prompt.version,
+      input: {
+        resume: {
+          reference: candidate.resumeRef,
+          text: candidate.resumeText,
+          experience: candidate.experience,
+          skills: candidate.skills,
+        },
+        vacancy: { ...vacancy, requirements: vacancy.requirements ?? [] },
+        prompt: prompt.text,
+        memory: [],
+        managerFeedback: [],
+      },
+      output: {
+        summary: result.summary,
+        greenFlags: [],
+        redFlags: [],
+        recommendations: result.recommendations.slice(0, 3),
+        gemini: result,
+      },
+      state: "draft",
+      chosenAction: null,
+      createdAt: new Date().toISOString(),
+      confirmedAt: null,
+    });
+    const saved = update((next) => {
+      next.evaluations = next.evaluations.filter(
+        (item) => item.candidateId !== candidate.id || item.vacancyId !== vacancy.id,
+      );
+      next.evaluations.unshift(stored);
+      next.audit.unshift({
         id: crypto.randomUUID(),
         tenantId: candidate.tenantId,
         candidateId: candidate.id,
-        vacancyId: vacancy.id,
-        promptVersion: prompt.version,
-        input: {
-          resume: {
-            reference: candidate.resumeRef,
-            text: candidate.resumeText,
-            experience: candidate.experience,
-            skills: candidate.skills,
-          },
-          vacancy: { ...vacancy, requirements: vacancy.requirements ?? [] },
-          prompt: prompt.text,
-          memory: prompt.useMemory
-            ? [
-                ...state.memory
-                  .filter((item) => item.tenantId === candidate.tenantId)
-                  .slice(-3)
-                  .map((item) => item.markdown),
-                ...(prompt.memoryMarkdown ? [prompt.memoryMarkdown] : []),
-              ]
-            : [],
-          managerFeedback: state.feedback
-            .filter(
-              (item) =>
-                item.tenantId === candidate.tenantId &&
-                item.candidateId === candidate.id,
-            )
-            .map((item) => item.note),
-        },
-        output: {
-          summary: `Gemini · ${result.match_score}/100. ${result.summary}`,
-          greenFlags: result.green_flags.map(
-            (item) =>
-              `${item.status === "matched" ? "Совпало" : "Не найдено"}: ${item.flag} · ${item.evidence}`,
-          ),
-          redFlags: result.red_flags.map(
-            (item) =>
-              `${item.status === "matched" ? "Обнаружен" : "Не выявлен"}: ${item.flag} · ${item.evidence}`,
-          ),
-          recommendations: result.recommendations,
-        },
-        state: "draft",
-        chosenAction: null,
+        actor: role,
+        action: "ai.gemini_draft",
+        detail: `Gemini · инструкции v${prompt.version}`,
         createdAt: new Date().toISOString(),
-        confirmedAt: null,
       });
-      if (
-        !update((next) => {
-          next.evaluations = next.evaluations.filter(
-            (item) =>
-              item.candidateId !== candidate.id || item.vacancyId !== vacancy.id,
-          );
-          next.evaluations.unshift(nextEvaluation);
-          next.audit.unshift({
-            id: crypto.randomUUID(),
-            tenantId: candidate.tenantId,
-            candidateId: candidate.id,
-            actor: role,
-            action: "ai.gemini_draft",
-            detail: `Gemini · prompt v${prompt.version}`,
-            createdAt: new Date().toISOString(),
-          });
-        })
-      ) {
-        throw Error("Не удалось сохранить результат в Dev mode");
-      }
-    } catch (error) {
-      setGeminiError(error instanceof Error ? error.message : "Gemini evaluation failed");
-    } finally {
-      setGeminiPending(false);
-    }
+    });
+    if (!saved) throw Error("Не удалось сохранить результат в тестовом режиме");
+    return result;
   }
-  useEffect(() => {
-    if (!copilotOpen || !full || !candidate || evaluation || pending) return;
-    const vacancy = state.vacancies.find(
-      (v) =>
-        v.id === (candidate.vacancyId || candidate.requestedVacancyId) &&
-        v.open,
-    );
-    if (vacancy) update((next) => evaluate(next, candidate, vacancy, role));
-  }, [
-    copilotOpen,
-    candidate,
-    evaluation,
-    full,
-    state.vacancies,
-    role,
-    update,
-    pending,
-  ]);
+
+  const demoEvaluationSource: EvaluationSource | undefined = candidate
+    ? {
+        loadSaved: async (vacancyId) => {
+          const found = state.evaluations.find(
+            (item) =>
+              item.candidateId === candidate.id &&
+              item.vacancyId === vacancyId &&
+              item.output.gemini,
+          );
+          return found?.output.gemini
+            ? {
+                evaluation: found.output.gemini as CandidateEvaluationResponse,
+                evaluatedAt: found.createdAt,
+              }
+            : null;
+        },
+        run: runDemoEvaluation,
+      }
+    : undefined;
+
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">
-            Dev mode ·{" "}
-            {role === "candidate"
-              ? "Моя анкета"
-              : role === "recruiter"
-                ? "Приём резюме"
-                : "Кандидаты"}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {role === "manager"
-              ? "Кандидаты вашей вакансии Product Designer"
-              : "HireRank · единая организация"}
-          </p>
-        </div>
-        {(full || role === "candidate" || role === "recruiter") && (
-          <button
-            className={primary}
-            onClick={() => {
-              setEditId(null);
-              setIntakeOpen(!intakeOpen);
-            }}
-          >
-            {role === "candidate"
-              ? "Редактировать мою анкету"
-              : "Добавить резюме"}
-          </button>
-        )}
-      </header>
+    <div className="space-y-8 pb-14">
+      <SectionTitle
+        title={
+          role === "candidate"
+            ? "Моя анкета"
+            : role === "recruiter"
+              ? "Приём резюме"
+              : "Кандидаты"
+        }
+        subtitle={
+          role === "manager"
+            ? "Кандидаты вашей вакансии Product Designer"
+            : "Единый кадровый резерв и отклики"
+        }
+        variant="plain"
+        action={
+          full || role === "candidate" || role === "recruiter" ? (
+            <MainButton
+              onClick={() => {
+                setEditId(null);
+                setIntakeOpen(!intakeOpen);
+              }}
+              title={
+                role === "candidate"
+                  ? "Редактировать мою анкету"
+                  : role === "recruiter"
+                    ? "Добавить резюме"
+                    : "Добавить кандидата"
+              }
+              className="h-10 gap-2 rounded-md px-4"
+            >
+              {role !== "candidate" && <Plus size={15} />}
+            </MainButton>
+          ) : undefined
+        }
+      />
       {message && (
         <p role="alert" className="rounded-lg bg-destructive/10 p-3">
           {message}
@@ -504,210 +449,135 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
       )}
       {role !== "recruiter" && (
         <>
-          <section
-            aria-label="Фильтры кандидатов"
-            className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2 xl:grid-cols-5"
-          >
-            <label className="text-xs">
-              Поиск
-              <input
-                aria-label="Поиск кандидатов"
-                placeholder="Имя, email, навык"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className={`${inputClass} mt-2`}
-              />
-            </label>
-            <label className="text-xs">
-              Навык
-              <select
-                value={skill}
-                onChange={(e) => setSkill(e.target.value)}
-                className={`${inputClass} mt-2`}
-              >
-                <option value="">Все навыки</option>
-                {skills.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs">
-              Этап
-              <select
-                value={stage}
-                onChange={(e) => setStage(e.target.value)}
-                className={`${inputClass} mt-2`}
-              >
-                <option value="">Все этапы</option>
-                {stageOptions.map((name) => (
-                  <option key={name} value={name}>{name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs">
-              Вакансия
-              <select
-                value={vacancyFilter}
-                onChange={(e) => setVacancyFilter(e.target.value)}
-                className={`${inputClass} mt-2`}
-              >
-                <option value="">Все вакансии</option>
-                {vacancies.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs">
-              Сортировка
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value)}
-                className={`${inputClass} mt-2`}
-              >
-                <option value="newest">Сначала новые</option>
-                <option value="score">По баллам ↓</option>
-                <option value="name">По имени</option>
-              </select>
-            </label>
-            <div className="flex items-center gap-3 text-xs text-muted-foreground md:col-span-2 xl:col-span-5">
-              Найдено {filtered.length} из {visible.length}
-              <button
-                className="text-brand-primary"
-                onClick={() => {
-                  setSearch("");
-                  setSkill("");
-                  setStage("");
-                  setVacancyFilter("");
-                  setSort("newest");
-                }}
-              >
-                Сбросить фильтры
-              </button>
-              <span>
-                Демо-балл: совпадение слов резюме с описанием вакансии
-              </span>
-            </div>
-          </section>
-          <div className={`inspector-workspace ${candidate ? "" : "inspector-workspace-empty"}`}>
-            <section
-              aria-label="Пул кандидатов"
-              className="max-h-[calc(100vh-280px)] min-h-64 w-full min-w-0 overflow-y-auto rounded-xl border border-border bg-card"
+          <CandidatesStats
+            total={visible.length}
+            available={visible.filter((c) => candidateBucket(c.status, candidateStageName(c)) === "new").length}
+            active={visible.filter((c) => candidateBucket(c.status, candidateStageName(c)) === "active").length}
+          />
+          <CandidatesToolbar
+            search={search}
+            onSearch={setSearch}
+            bucket={bucket}
+            onBucket={setBucket}
+            shown={filtered.length}
+            total={visible.length}
+            selects={[
+              {
+                label: "Вакансия",
+                value: vacancyFilter,
+                onChange: setVacancyFilter,
+                options: [
+                  { value: "", label: "Все вакансии" },
+                  ...vacancies.map((v) => ({ value: v.id, label: cleanVacancyTitle(v.title) })),
+                ],
+              },
+              {
+                label: "Навык",
+                value: skill,
+                onChange: setSkill,
+                options: [{ value: "", label: "Все навыки" }, ...skills.map((s) => ({ value: s, label: s }))],
+              },
+              {
+                label: "Этап",
+                value: stage,
+                onChange: setStage,
+                options: [{ value: "", label: "Все этапы" }, ...stageOptions.map((name) => ({ value: name, label: name }))],
+              },
+              {
+                label: "Сортировка",
+                value: sort,
+                onChange: setSort,
+                options: [
+                  { value: "newest", label: "Сначала новые" },
+                  { value: "score", label: "По баллам" },
+                  { value: "name", label: "По имени" },
+                ],
+              },
+            ]}
+          />
+          <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>Демо-балл: совпадение слов резюме с описанием вакансии</span>
+            <button
+              type="button"
+              className="text-brand-primary hover:underline"
+              onClick={() => {
+                setSearch("");
+                setSkill("");
+                setStage("");
+                setVacancyFilter("");
+                setSort("newest");
+                setBucket("all");
+              }}
             >
-              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">Пул кандидатов</span>
-                <span>{filtered.length} из {visible.length}</span>
-              </div>
-              {filtered.map((c) => {
-                const topSkills = c.skills
-                  .split(/[,;]/)
-                  .map((item) => item.trim())
-                  .filter(Boolean)
-                  .slice(0, 3);
-                const assignedVacancy = vacancies.find(
-                  (item) => item.id === (c.vacancyId || c.requestedVacancyId),
-                );
-                const vacancyTitle = assignedVacancy?.title;
-                const currentStageName = candidateStageName(c);
-                return (
-                  <button
-                    key={c.id}
-                    aria-pressed={selected === c.id}
-                    className={`flex w-full items-start gap-3 border-b border-border px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-muted/40 ${selected === c.id ? "bg-brand-primary/5" : ""}`}
-                    onClick={() => {
-                      if (full) openCopilot(c);
-                      else {
-                        setSelected(c.id);
-                        setVacancyOpen(true);
-                      }
-                      setDetailTab("profile");
-                      setReason("");
-                      setEditId(null);
-                      setIntakeOpen(false);
-                    }}
-                  >
-                    <Avatar name={c.name} size={36} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-3">
-                        <strong className="truncate text-sm">{c.name}</strong>
-                        <span className="shrink-0 rounded-md bg-brand-primary/10 px-2 py-1 text-xs font-semibold tabular-nums text-brand-primary">
-                          {score(c)}%
-                        </span>
-                      </span>
-                      <span className="mt-1 block truncate text-xs text-muted-foreground">
-                        {vacancyTitle || "Без назначения"} · {currentStageName}
-                      </span>
-                      {topSkills.length > 0 && (
-                        <span className="mt-2 flex flex-wrap gap-1.5">
-                          {topSkills.map((item) => (
-                            <span
-                              key={item}
-                              className="rounded-md bg-secondary px-2 py-1 text-[11px] text-secondary-foreground"
-                            >
-                              {item}
-                            </span>
-                          ))}
-                        </span>
-                      )}
-                    </span>
-                    {full && <Sparkles size={15} className="mt-1 shrink-0 text-brand-primary" />}
-                  </button>
-                );
-              })}
-              {!filtered.length && (
-                <p className="p-6 text-center text-sm text-muted-foreground">
-                  Кандидаты не найдены. Измените фильтры.
-                </p>
-              )}
-            </section>
-            <div className="inspector-dock" aria-live="polite">
-              {candidate && (
-                <nav
-                  aria-label="Разделы карточки кандидата"
-                  className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-2 text-xs shadow-sm"
-                >
-                  <strong className="mr-auto px-2 text-foreground">{candidate.name}</strong>
-                  {([
-                    ["profile", "Анкета"],
-                    ...(full ? [["copilot", "HR Copilot / AI-анализ"] as const] : []),
-                    ...(context.vacancy ? [["vacancy", "Вакансия"] as const] : []),
-                  ] as const).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={detailTab === key}
-                      onClick={() => {
-                        setDetailTab(key);
-                        if (key === "copilot") setCopilotOpen(true);
-                        if (key === "vacancy") setVacancyOpen(true);
-                      }}
-                      className={`rounded-lg px-3 py-2 font-medium transition-colors ${
-                        detailTab === key
-                          ? "bg-brand-primary text-brand-primary-foreground"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </nav>
-              )}
+              Сбросить фильтры
+            </button>
+          </p>
+          <CandidateCardGrid
+            selectedId={selected}
+            onOpen={(id) => {
+              const c = visible.find((item) => item.id === id);
+              if (!c) return;
+              if (full) openCopilot(c);
+              else {
+                setSelected(c.id);
+                setVacancyOpen(true);
+              }
+              setDetailTab("profile");
+              setAiSuggestion(null);
+              setEditId(null);
+              setIntakeOpen(false);
+            }}
+            items={filtered.map((c) => {
+              const assignedVacancy = vacancies.find(
+                (item) => item.id === (c.vacancyId || c.requestedVacancyId),
+              );
+              return {
+                id: c.id,
+                name: c.name,
+                bucket: candidateBucket(c.status, candidateStageName(c)),
+                role: cleanVacancyTitle(assignedVacancy?.title),
+                summary: c.experience,
+                meta: [c.location, candidateStageName(c)].filter(Boolean) as string[],
+                skills: parseSkills(c.skills),
+                match:
+                  state.evaluations.find(
+                    (e) =>
+                      e.candidateId === c.id &&
+                      e.vacancyId === (c.vacancyId || c.requestedVacancyId) &&
+                      e.output.gemini,
+                  )?.output.gemini?.match_score ?? score(c),
+                date: formatShortDate(c.createdAt),
+              };
+            })}
+          />
+          {candidate && (
+            <CandidateDrawer
+              name={candidate.name}
+              role={cleanVacancyTitle(context.vacancy?.title)}
+              bucket={candidateBucket(candidate.status, candidateStageName(candidate))}
+              tabs={[
+                { key: "profile", label: "Анкета" },
+                ...(full ? [{ key: "copilot", label: "AI-анализ" }] : []),
+                ...(context.vacancy ? [{ key: "vacancy", label: "Вакансия" }] : []),
+              ]}
+              activeTab={detailTab}
+              onTabChange={(key) => {
+                setDetailTab(key as "profile" | "copilot" | "vacancy");
+                if (key === "copilot") setCopilotOpen(true);
+                if (key === "vacancy") setVacancyOpen(true);
+              }}
+              onClose={() => setSelected(null)}
+            >
+            <div className="grid gap-4" aria-live="polite">
               {candidate && detailTab === "profile" && (
                 <section
                   id="candidate-profile"
                   key={candidate.id}
                   aria-label="Анкета кандидата"
-                  className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-5"
+                  className="min-w-0 overflow-hidden"
                 >
-                  <div className="flex items-center gap-3">
-                    <Avatar name={candidate.name} size={40} />
-                    <h2 className="m-0 text-base font-semibold leading-normal">
-                      {candidate.name}
-                    </h2>
-                  </div>
                   <button
-                    className={`${secondary} mt-4 w-full`}
+                    className={`${secondary} w-full`}
                     disabled={
                       !candidate.vacancyId && !candidate.requestedVacancyId
                     }
@@ -728,21 +598,21 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
                       HR Copilot · анализ кандидата
                     </button>
                   )}
-                  <p className="mt-3 text-sm">
+                  <p className="mb-0 mt-6 text-sm leading-6 text-foreground-secondary">
                     {candidate.email}
                     <br />
                     {candidate.phone}
                     <br />
                     {candidate.location || "Локация не указана"}
                   </p>
-                  <h3 className="mt-5 mb-0 text-sm font-semibold">Опыт</h3>
-                  <p className="mt-2 whitespace-pre-wrap text-sm">
+                  <h3 className="mb-0 mt-6 border-t border-border pt-6 text-sm font-semibold">Опыт</h3>
+                  <p className="mb-0 mt-3 whitespace-pre-wrap text-sm leading-6 text-foreground-secondary">
                     {candidate.experience}
                   </p>
-                  <h3 className="mt-5 mb-0 text-sm font-semibold">Навыки</h3>
-                  <p className="mt-2 text-sm">{candidate.skills}</p>
-                  <h3 className="mt-5 mb-0 text-sm font-semibold">Резюме</h3>
-                  <p className="mt-2 whitespace-pre-wrap wrap-break-word text-sm">
+                  <h3 className="mb-0 mt-6 border-t border-border pt-6 text-sm font-semibold">Навыки</h3>
+                  <p className="mb-0 mt-3 text-sm leading-6 text-foreground-secondary">{candidate.skills}</p>
+                  <h3 className="mb-0 mt-6 border-t border-border pt-6 text-sm font-semibold">Резюме</h3>
+                  <p className="mb-0 mt-3 whitespace-pre-wrap wrap-break-word text-sm leading-6 text-foreground-secondary">
                     {candidate.resumeText || candidate.resumeRef}
                   </p>
                   {full && (
@@ -762,63 +632,55 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
                       Редактировать анкету
                     </button>
                   )}
-                  {full && (
-                    <label className="mt-5 block text-xs">
-                      Назначить на вакансию
-                      <select
-                        className={`${inputClass} mt-2`}
-                        value={candidate.vacancyId ?? ""}
-                        onChange={(e) =>
-                          update((next) => {
-                            if (!full) throw Error("Нет права назначения");
-                            const c = next.candidates.find(
-                              (c) => c.id === candidate.id,
-                            )!;
-                            c.vacancyId = e.target.value || null;
-                            c.status = c.vacancyId ? "assigned" : "new";
-                            const vacancy = next.vacancies.find(
-                              (v) => v.id === c.vacancyId && v.open,
-                            );
-                            c.stageId = stagesForVacancy(vacancy)[0]?.id;
-                            if (vacancy) evaluate(next, c, vacancy, role);
-                            next.audit.unshift({
-                              id: crypto.randomUUID(),
-                              tenantId: DEMO_TENANT,
-                              candidateId: c.id,
-                              actor: role,
-                              action: "application.assigned",
-                              detail: c.vacancyId ?? "Без назначения",
-                              createdAt: new Date().toISOString(),
-                            });
-                          })
-                        }
-                      >
-                        <option value="">Без назначения</option>
-                        {vacancies
-                          .filter((v) => v.open)
-                          .map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.title}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                  )}
-                  {full && candidate.vacancyId && pipelineStages.length > 0 && (
-                    <form
-                      className="mt-5 space-y-3 border-t border-border pt-4"
-                      onSubmit={async (event) => {
-                        event.preventDefault();
-                        const nextStage = forwardStages.find(
-                          (item) => item.id === selectedStageId,
-                        );
-                        if (
-                          !nextStage ||
-                          nextStage.sort_order <=
-                            (currentPipelineStage?.sort_order ?? 0)
-                        )
-                          return;
-                        if (needsInterviewDate && !interviewAt) return;
+                  <div className="mt-6 border-t border-border pt-6">
+                    <CandidatePipeline
+                      key={`${candidate.id}-${aiSuggestion?.nonce ?? 0}`}
+                      suggestedStageName={aiSuggestion?.stageName ?? null}
+                      vacancy={
+                        assignedVacancy
+                          ? {
+                              id: assignedVacancy.id,
+                              title: cleanVacancyTitle(assignedVacancy.title),
+                              department: assignedVacancy.department,
+                              href: `/dashboard/jobs/${assignedVacancy.id}`,
+                            }
+                          : null
+                      }
+                      openVacancies={vacancies
+                        .filter((v) => v.open)
+                        .map((v) => ({ id: v.id, title: cleanVacancyTitle(v.title) }))}
+                      stages={pipelineStages.map((item) => ({ id: item.id, name: item.stage_name }))}
+                      currentStageId={currentPipelineStage?.id ?? null}
+                      canManage={full}
+                      busy={pending || stageSaving}
+                      error={stageError}
+                      onAssign={async (targetVacancyId) => {
+                        update((next) => {
+                          if (!full) throw Error("Нет права назначения");
+                          const c = next.candidates.find((x) => x.id === candidate.id)!;
+                          c.vacancyId = targetVacancyId;
+                          c.status = "assigned";
+                          const vacancy = next.vacancies.find(
+                            (v) => v.id === targetVacancyId && v.open,
+                          );
+                          c.stageId = stagesForVacancy(vacancy)[0]?.id;
+                          c.pipelineStage = undefined;
+                          c.stage = undefined;
+                          if (vacancy) evaluate(next, c, vacancy, role);
+                          next.audit.unshift({
+                            id: crypto.randomUUID(),
+                            tenantId: DEMO_TENANT,
+                            candidateId: c.id,
+                            actor: role,
+                            action: "application.assigned",
+                            detail: c.vacancyId ?? "Без назначения",
+                            createdAt: new Date().toISOString(),
+                          });
+                        });
+                      }}
+                      onMove={async (stageId, scheduledAt) => {
+                        const target = pipelineStages.find((item) => item.id === stageId);
+                        if (!target) return;
                         setStageSaving(true);
                         setStageError("");
                         try {
@@ -826,15 +688,11 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
                             method: "POST",
                             json: {
                               candidate_id: candidate.id,
-                              stage_name: nextStage.stage_name,
-                              scheduled_at: needsInterviewDate
-                                ? new Date(interviewAt).toISOString()
-                                : null,
+                              stage_name: target.stage_name,
+                              scheduled_at: scheduledAt ?? null,
                             },
                           });
                           await reload();
-                          setStageDraft(null);
-                          setInterviewAt("");
                         } catch (error) {
                           setStageError(
                             error instanceof Error
@@ -845,62 +703,8 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
                           setStageSaving(false);
                         }
                       }}
-                    >
-                      <label className="block text-xs">
-                        Этап пайплайна
-                        <select
-                          className={`${inputClass} mt-2`}
-                          value={selectedStageId}
-                          onChange={(event) =>
-                            {
-                              setStageDraft({
-                                candidateId: candidate.id,
-                                stageId: event.target.value,
-                              });
-                              setInterviewAt("");
-                            }
-                          }
-                        >
-                          {forwardStages.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.stage_name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {needsInterviewDate && (
-                        <label className="block text-xs">
-                          Дата и время собеседования
-                          <input
-                            type="datetime-local"
-                            required
-                            value={interviewAt}
-                            onChange={(event) =>
-                              setInterviewAt(event.target.value)
-                            }
-                            className={`${inputClass} mt-2`}
-                          />
-                        </label>
-                      )}
-                      {stageError && (
-                        <p role="alert" className="text-xs text-destructive">
-                          {stageError}
-                        </p>
-                      )}
-                      <button
-                        type="submit"
-                        disabled={
-                          pending ||
-                          stageSaving ||
-                          selectedStageId === currentPipelineStage?.id ||
-                          (needsInterviewDate && !interviewAt)
-                        }
-                        className={`${primary} w-full disabled:opacity-50`}
-                      >
-                        {pending || stageSaving ? "Сохраняем..." : "Продвинуть кандидата"}
-                      </button>
-                    </form>
-                  )}
+                    />
+                  </div>
                   {role === "manager" && (
                     <form
                       className="mt-5 space-y-3"
@@ -946,7 +750,7 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
                       .map((f) => (
                         <div
                           key={f.id}
-                          className="mt-4 rounded-lg border border-border p-3 text-xs"
+                          className="mt-4 rounded-md border border-border p-3 text-xs"
                         >
                           <strong>Предложение менеджера</strong>
                           <p className="mt-2">{f.note}</p>
@@ -1014,228 +818,40 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
                     )}
                 </section>
               )}
-              {full && copilotCandidate && evaluation && detailTab === "copilot" && (
-                <section
-                  id="candidate-copilot"
-                  key={`copilot-${copilotCandidate.id}-${evaluation.id}`}
-                  aria-label="HR Copilot"
-                  className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-5"
-                >
-                  <div className="flex items-center gap-3">
-                    <Link
-                      href="/dashboard/copilot"
-                      className="text-xs text-brand-primary"
-                    >
-                      Настроить Copilot
+              {full && candidate && detailTab === "copilot" && (
+                <section id="candidate-copilot" aria-label="AI-анализ" className="min-w-0">
+                  <div className="mb-6 flex items-start justify-between gap-4">
+                    <label className="flex cursor-pointer items-start gap-2 text-xs leading-5 text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={geminiConsentCandidate === candidate.id}
+                        onChange={(event) =>
+                          setGeminiConsentCandidate(event.target.checked ? candidate.id : null)
+                        }
+                      />
+                      Подтверждаю, что кандидат дал согласие на передачу обезличенных данных
+                      Google Gemini в настроенную страну обработки.
+                    </label>
+                    <Link href="/dashboard/copilot" className="shrink-0 text-sm text-brand-primary hover:underline">
+                      Инструкции
                     </Link>
-                    <Avatar name="HR Copilot" size={36} />
-                    <span className="text-sm font-semibold">Помощник HR</span>
                   </div>
-                  <button
-                    className={`${secondary} mt-4 w-full`}
-                    onClick={() => setVacancyId(evaluation.vacancyId)}
-                  >
-                    Посмотреть вакансию ·{" "}
-                    {
-                      vacancies.find((v) => v.id === evaluation.vacancyId)
-                        ?.title
+                  <CandidateEvaluationPanel
+                    key={candidate.id}
+                    candidate={toDashboardCandidate(candidate)}
+                    vacancies={vacancies.map(toDashboardJob)}
+                    source={demoEvaluationSource}
+                    blockedReason={
+                      geminiConsentCandidate === candidate.id
+                        ? undefined
+                        : "Подтвердите согласие кандидата, чтобы запустить анализ."
                     }
-                  </button>
-                  <p className="mt-2 text-sm font-semibold">
-                    {copilotCandidate.name}
-                  </p>
-                  <label className="mt-4 flex items-start gap-2 text-xs text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={geminiConsentCandidate === copilotCandidate.id}
-                      onChange={(event) => {
-                        setGeminiConsentCandidate(
-                          event.target.checked ? copilotCandidate.id : null,
-                        );
-                        setGeminiError("");
-                      }}
-                    />
-                    Подтверждаю, что кандидат дал согласие на передачу обезличенных
-                    данных Google Gemini в настроенную страну обработки.
-                  </label>
-                  {geminiError && (
-                    <p role="alert" className="mt-2 text-xs text-destructive">
-                      {geminiError}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={
-                      geminiPending ||
-                      geminiConsentCandidate !== copilotCandidate.id
-                    }
-                    onClick={() => void runGeminiEvaluation()}
-                    className={`${primary} mt-3 w-full disabled:opacity-50`}
-                  >
-                    <Sparkles size={14} className="mr-2 inline" />
-                    {geminiPending ? "Gemini оценивает..." : "Оценить Gemini"}
-                  </button>
-                  <p className="mt-3 text-sm text-muted-foreground">
-                    {evaluation.output.summary}
-                  </p>
-                  <div className="mt-4 space-y-2">
-                    {evaluation.output.greenFlags.map((flag) => (
-                      <p
-                        key={flag}
-                        className="rounded-lg bg-success/10 p-2 text-xs"
-                      >
-                        + {flag}
-                      </p>
-                    ))}
-                    {evaluation.output.redFlags.map((flag) => (
-                      <p
-                        key={flag}
-                        className="rounded-lg bg-destructive/10 p-2 text-xs"
-                      >
-                        − {flag}
-                      </p>
-                    ))}
-                  </div>
-                  <fieldset
-                    disabled={
-                      evaluation.state !== "draft" ||
-                      (role !== "hr" && role !== "superuser")
-                    }
-                    className="mt-4 space-y-3"
-                  >
-                    <legend className="mb-2 text-sm font-semibold">
-                      Рекомендации
-                    </legend>
-                    {evaluation.output.recommendations.map((r) => (
-                      <label
-                        key={r.action}
-                        className="flex gap-2 rounded-lg border border-border p-3 text-xs"
-                      >
-                        <input
-                          type="radio"
-                          name={evaluation.id}
-                          checked={
-                            (decision[evaluation.id] ??
-                              evaluation.output.recommendations[0]?.action) ===
-                            r.action
-                          }
-                          onChange={() =>
-                            setDecision({
-                              ...decision,
-                              [evaluation.id]: r.action,
-                            })
-                          }
-                        />
-                        <span>
-                          <strong>{r.title}</strong>
-                          {r.stage_name && (
-                            <span className="mt-1 block font-medium text-brand-primary">
-                              Рекомендуемый этап: {r.stage_name}
-                            </span>
-                          )}
-                          <span className="mt-1 block">
-                            {r.reason}. {r.evidence}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
-                  </fieldset>
-                  {(role === "hr" || (role === "superuser" && canMutate)) &&
-                    evaluation.state === "draft" && (
-                      <button
-                        className={`${primary} mt-4 w-full`}
-                        onClick={() => {
-                          const action =
-                            decision[evaluation.id] ??
-                            evaluation.output.recommendations[0].action;
-                          if (confirm(`Подтвердить: ${actionLabel[action]}?`))
-                            update((next) =>
-                              confirmDecision(
-                                next,
-                                DEMO_TENANT,
-                                role,
-                                evaluation.id,
-                                action,
-                              ),
-                            );
-                        }}
-                      >
-                        Подтвердить решение
-                      </button>
-                    )}
-                  {evaluation.state === "confirmed" && (
-                    <div className="mt-4 space-y-3">
-                      <p className="text-sm">
-                        HR подтвердил:{" "}
-                        {evaluation.chosenAction &&
-                          actionLabel[evaluation.chosenAction]}
-                      </p>
-                      {(role === "hr" || (role === "superuser" && canMutate)) &&
-                        !state.memory.some(
-                          (m) => m.evaluationId === evaluation.id,
-                        ) && (
-                          <>
-                            <label className="block text-xs">
-                              Проверенная причина для памяти
-                              <textarea
-                                className={`${inputClass} mt-2`}
-                                value={reason}
-                                onChange={(e) => setReason(e.target.value)}
-                              />
-                            </label>
-                            <button
-                              disabled={!reason.trim()}
-                              className={secondary}
-                              onClick={() =>
-                                update((next) =>
-                                  saveMemory(
-                                    next,
-                                    DEMO_TENANT,
-                                    role,
-                                    evaluation.id,
-                                    reason,
-                                  ),
-                                )
-                              }
-                            >
-                              Сохранить в память
-                            </button>
-                          </>
-                        )}
-                    </div>
-                  )}
-                  {(role === "administrator" || role === "superuser") && (
-                    <p className="mt-3 text-xs text-muted-foreground">
-                      Решение подтверждает HR.
-                    </p>
-                  )}
-                </section>
-              )}
-              {full && copilotCandidate && !evaluation && detailTab === "copilot" && (
-                <section
-                  id="candidate-copilot"
-                  key={`empty-${copilotCandidate.id}`}
-                  aria-label="HR Copilot"
-                  className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-5"
-                >
-                  <p className="text-sm font-semibold">
-                    {copilotCandidate.name}
-                  </p>
-                  <p className="mt-3 text-sm">
-                    Анализ ещё не подготовлен для выбранной вакансии.
-                  </p>
-                  <button
-                    className={`${primary} mt-4`}
-                    onClick={() => openCopilot(copilotCandidate)}
-                  >
-                    Запустить тестовый анализ
-                  </button>
-                  <Link
-                    className={`${secondary} mt-3 block`}
-                    href="/dashboard/copilot"
-                  >
-                    Настройки Copilot
-                  </Link>
+                    onApplyRecommendation={(stageName) => {
+                      setAiSuggestion({ stageName, nonce: Date.now() });
+                      setDetailTab("profile");
+                    }}
+                  />
                 </section>
               )}
               {vacancyId && detailTab === "vacancy" && (
@@ -1243,35 +859,35 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
                   id="candidate-vacancy"
                   key={vacancyId}
                   aria-label="Вакансия кандидата"
-                  className="min-w-0 overflow-hidden rounded-xl border border-border bg-card p-5"
+                  className="min-w-0 overflow-hidden"
                 >
                   {(() => {
                     const vacancy = vacancies.find((v) => v.id === vacancyId);
                     return vacancy ? (
                       <>
-                        <h2 className="m-0 text-xl font-semibold">
-                          {vacancy.title}
+                        <h2 className="m-0 text-base font-semibold">
+                          {cleanVacancyTitle(vacancy.title)}
                         </h2>
                         <p className="mt-3 text-sm text-muted-foreground">
                           {vacancy.department} ·{" "}
                           {vacancy.open ? "Открыта" : "Закрыта"}
                         </p>
-                        <p className="whitespace-pre-wrap text-sm">
+                        <p className="mb-0 mt-5 whitespace-pre-wrap text-sm leading-6 text-foreground-secondary">
                           {vacancy.description || "Описание пока не добавлено."}
                         </p>
-                        <h3 className="text-sm">Требования</h3>
+                        <h3 className="mb-3 mt-6 border-t border-border pt-6 text-sm font-semibold">Требования</h3>
                         {!vacancy.requirements?.length && (
                           <p className="text-sm text-muted-foreground">
                             Требования пока не добавлены.
                           </p>
                         )}
-                        <ul className="list-disc space-y-2 pl-5 text-sm">
+                        <ul className="m-0 list-none divide-y divide-border border-y border-border p-0 text-sm text-foreground-secondary">
                           {(vacancy.requirements ?? []).map((item) => (
-                            <li key={item}>{item}</li>
+                            <li key={item} className="py-3 leading-6">{item}</li>
                           ))}
                         </ul>
                         <Link
-                          className={`${secondary} mt-5 inline-block`}
+                          className={`${secondary} mt-6 inline-block`}
                           href={`/dashboard/jobs/${vacancy.id}`}
                         >
                           Открыть полную карточку
@@ -1284,7 +900,8 @@ export function DemoCandidates({ initialId }: { initialId?: string | null }) {
                 </section>
               )}
             </div>
-          </div>
+            </CandidateDrawer>
+          )}
         </>
       )}
     </div>

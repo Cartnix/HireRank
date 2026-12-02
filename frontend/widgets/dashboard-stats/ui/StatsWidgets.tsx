@@ -1,8 +1,8 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import type { DashboardStats } from "@/views/dashboard";
-import { Card } from "@/shared/ui/card";
 import { Briefcase, Users, CalendarDays, Clock } from "lucide-react";
 import { AreaChart, Area, ResponsiveContainer } from "recharts";
 
@@ -32,31 +32,59 @@ function getTrendData(current: number, deltaPercent: number | null) {
   ];
 }
 
-// Мини-график с отступом 20px от верха
-function MiniAreaChart({ data, strokeColor }: { data: number[]; strokeColor: string }) {
+// Мини-график: одна линия акцентным цветом с едва заметной заливкой
+function MiniAreaChart({ data }: { data: number[] }) {
   const chartData = data.map((value, index) => ({ index, value }));
   const gradientId = useId();
 
   return (
-    <div className="h-14 w-full mt-4 -mb-1">
+    <div className="mt-6 h-14 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={chartData} margin={{ top: 6, right: 0, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={strokeColor} stopOpacity={0.4} />
-              <stop offset="100%" stopColor={strokeColor} stopOpacity={0.0} />
+              <stop offset="0%" stopColor="var(--brand-primary)" stopOpacity={0.14} />
+              <stop offset="100%" stopColor="var(--brand-primary)" stopOpacity={0} />
             </linearGradient>
           </defs>
           <Area
             type="monotone"
             dataKey="value"
-            stroke={strokeColor}
-            strokeWidth={2}
+            stroke="var(--brand-primary)"
+            strokeWidth={1.5}
             fillOpacity={1}
             fill={`url(#${gradientId})`}
           />
         </AreaChart>
       </ResponsiveContainer>
+    </div>
+  );
+}
+
+function StatCell({
+  label,
+  icon: Icon,
+  value,
+  badge,
+  children,
+}: {
+  label: string;
+  icon: LucideIcon;
+  value: ReactNode;
+  badge: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col bg-background p-5 sm:p-6">
+      <div className="flex h-5 items-center justify-between gap-2 text-xs leading-5 text-muted-foreground">
+        <span className="truncate">{label}</span>
+        <Icon size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+      </div>
+      <div className="mt-5 flex items-center justify-between gap-3">
+        <span className="text-3xl font-semibold leading-9 tabular-nums text-foreground">{value}</span>
+        {badge}
+      </div>
+      {children}
     </div>
   );
 }
@@ -78,11 +106,11 @@ export function StatsWidgets({
   };
   const trendBadge = (delta: number | null, lowerIsBetter = false) => {
     if (delta === null) {
-      return <span aria-label="Изменение за 7 дней: нет данных" className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">N/A</span>;
+      return <span aria-label="Изменение за 7 дней: нет данных" className="text-xs font-medium text-muted-foreground">N/A</span>;
     }
     const positive = lowerIsBetter ? delta <= 0 : delta >= 0;
     return (
-      <span aria-label={`Изменение за 7 дней: ${delta}%`} className={`rounded-full px-2 py-0.5 text-xs font-medium ${positive ? "bg-emerald-500/10 text-emerald-400" : "bg-rose-500/10 text-rose-400"}`}>
+      <span aria-label={`Изменение за 7 дней: ${delta}%`} className={`text-xs font-medium tabular-nums ${positive ? "text-success" : "text-danger"}`}>
         {delta > 0 ? "+" : ""}{delta}%
       </span>
     );
@@ -95,62 +123,37 @@ export function StatsWidgets({
     demoEmpty || value === 0 ? "N/A" : value;
 
   return (
-    <div className="mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <Card icon={Briefcase} iconClassName="h-auto w-fit rounded-xl bg-blue-500/10 p-2.5 text-blue-400 group-hover:bg-blue-500/10 group-hover:scale-100" badge={trendBadge(jobsDelta)} className="p-5 shadow-sm">
-        <div className="space-y-1.5">
-          <div className="text-3xl font-bold leading-none tracking-tight text-foreground">
-            {metric(activeJobsCount, demoActiveJobs)}
-          </div>
-          <div className="text-xs font-medium text-muted-foreground">
-            Активные вакансии
-          </div>
-        </div>
-        {analytics && <MiniAreaChart data={analytics.vacancy_trend.map(point => point.value)} strokeColor="#22d3ee" />}
-        {!live && <MiniAreaChart data={getTrendData(activeJobsCount, null)} strokeColor="#22d3ee" />}
-      </Card>
+    <div className="grid grid-cols-1 gap-px border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+      <StatCell label="Активные вакансии" icon={Briefcase} badge={trendBadge(jobsDelta)} value={metric(activeJobsCount, demoActiveJobs)}>
+        {analytics && <MiniAreaChart data={analytics.vacancy_trend.map(point => point.value)} />}
+        {!live && <MiniAreaChart data={getTrendData(activeJobsCount, null)} />}
+      </StatCell>
 
-      <Card icon={Users} iconClassName="h-auto w-fit rounded-xl bg-violet-500/10 p-2.5 text-violet-400 group-hover:bg-violet-500/10 group-hover:scale-100" badge={trendBadge(candidatesDelta)} className="p-5 shadow-sm">
-        <div className="space-y-1.5">
-          <div className="text-3xl font-bold leading-none tracking-tight text-foreground">
-            {metric(inProgressCandidates, demoCandidates)}
-          </div>
-          <div className="text-xs font-medium text-muted-foreground">
-            {candidateLabel}
-          </div>
-        </div>
-        {analytics && <MiniAreaChart data={analytics.candidate_trend.map(point => point.value)} strokeColor="#a78bfa" />}
-        {!live && <MiniAreaChart data={getTrendData(inProgressCandidates, null)} strokeColor="#a78bfa" />}
-      </Card>
+      <StatCell label={candidateLabel} icon={Users} badge={trendBadge(candidatesDelta)} value={metric(inProgressCandidates, demoCandidates)}>
+        {analytics && <MiniAreaChart data={analytics.candidate_trend.map(point => point.value)} />}
+        {!live && <MiniAreaChart data={getTrendData(inProgressCandidates, null)} />}
+      </StatCell>
 
-      <Card icon={CalendarDays} iconClassName="h-auto w-fit rounded-xl bg-amber-500/10 p-2.5 text-amber-400 group-hover:bg-amber-500/10 group-hover:scale-100" badge={trendBadge(interviewsDelta)} className="p-5 shadow-sm">
-        <div className="space-y-1.5">
-          <div className="text-3xl font-bold leading-none tracking-tight text-foreground">
-            {metric(analytics ? analytics.todays_interviews : todaysInterviewsCount)}
-          </div>
-          <div className="text-xs font-medium text-muted-foreground">
-            Назначено собеседований
-          </div>
-        </div>
-        {analytics && <MiniAreaChart data={analytics.interview_trend.map(point => point.value)} strokeColor="#facc15" />}
-        {!live && <MiniAreaChart data={getTrendData(todaysInterviewsCount, null)} strokeColor="#facc15" />}
-      </Card>
+      <StatCell label="Назначено собеседований" icon={CalendarDays} badge={trendBadge(interviewsDelta)} value={metric(analytics ? analytics.todays_interviews : todaysInterviewsCount)}>
+        {analytics && <MiniAreaChart data={analytics.interview_trend.map(point => point.value)} />}
+        {!live && <MiniAreaChart data={getTrendData(todaysInterviewsCount, null)} />}
+      </StatCell>
 
-      <Card icon={Clock} iconClassName="h-auto w-fit rounded-xl bg-emerald-500/10 p-2.5 text-emerald-400 group-hover:bg-emerald-500/10 group-hover:scale-100" badge={trendBadge(hireDelta, true)} className="p-5 shadow-sm">
-        <div className="space-y-1.5">
-          <div className="text-3xl font-bold leading-none tracking-tight text-foreground">
-            {analytics
-              ? analytics.avg_time_to_hire === null || analytics.avg_time_to_hire === 0
-                ? "N/A"
-                : `${analytics.avg_time_to_hire} дн.`
-              : avgTimeToHire === 0 ? "N/A" : `${avgTimeToHire} дн.`}
-          </div>
-          <div className="text-xs font-medium text-muted-foreground">
-            Среднее время для найма
-          </div>
-        </div>
-        {analytics && <MiniAreaChart data={analytics.hire_trend.map(point => point.value)} strokeColor="#34d399" />}
-        {!live && <MiniAreaChart data={getTrendData(avgTimeToHire, null)} strokeColor="#34d399" />}
-      </Card>
+      <StatCell
+        label="Среднее время для найма"
+        icon={Clock}
+        badge={trendBadge(hireDelta, true)}
+        value={
+          analytics
+            ? analytics.avg_time_to_hire === null || analytics.avg_time_to_hire === 0
+              ? "N/A"
+              : `${analytics.avg_time_to_hire} дн.`
+            : avgTimeToHire === 0 ? "N/A" : `${avgTimeToHire} дн.`
+        }
+      >
+        {analytics && <MiniAreaChart data={analytics.hire_trend.map(point => point.value)} />}
+        {!live && <MiniAreaChart data={getTrendData(avgTimeToHire, null)} />}
+      </StatCell>
     </div>
   );
 }

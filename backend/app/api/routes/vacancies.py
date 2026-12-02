@@ -27,11 +27,24 @@ from app.schemas.ats import (
     ApplyToVacancyRequest,
     CreateVacancyRequest,
     PagedVacancyResponse,
+    PublicVacancy,
     UpdateVacancyRequest,
     VacancyPublic,
 )
 
 router = APIRouter(prefix="/vacancies", tags=["Vacancies"])
+
+
+@router.get("/public", response_model=list[PublicVacancy])
+async def list_public_vacancies(session: SessionDep) -> list[PublicVacancy]:
+    """Unauthenticated list of open vacancies for the public careers page."""
+    rows, _ = await vacancy_svc.list_vacancies(
+        session=session,
+        page=1,
+        page_size=100,
+        status_filter=VacancyStatus.OPEN,
+    )
+    return [PublicVacancy.model_validate(v) for v in rows]
 
 
 @router.post(

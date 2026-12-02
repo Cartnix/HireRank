@@ -15,7 +15,7 @@ export const CareerView = ({ vacancyId }: { vacancyId?: string }) => {
   const router = useRouter();
   const { signOut } = useAuth();
 
-  const { jobs, candidates, user, loading, error, reload } = useAtsData(null, vacancyId);
+  const { jobs, candidates, user, loading, error, reload } = useAtsData(null, vacancyId, true, true);
   const { clearSession } = useAuthSession();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -149,6 +149,7 @@ export const CareerView = ({ vacancyId }: { vacancyId?: string }) => {
 
                 <aside className="h-fit rounded-xl border border-border bg-background p-4">
                   <h3 className="mb-3 mt-0 text-sm font-semibold">Условия</h3>
+                  {!user && <MainButton title="Войдите, чтобы откликнуться" onClick={() => router.push("/auth")} />}
                   {user?.role === "candidate" && <MainButton disabled={busy} title={busy ? "Отправляем..." : "Откликнуться"} onClick={async () => {
                     if (busy) return; setBusy(true); setMessage("");
                     try { await applyToVacancy(selectedVacancy.id); setMessage("Отклик сохранён. Назначение подтверждает HR."); reload(); }
